@@ -91,7 +91,7 @@ export default function MessageInput() {
     for (const att of ok) {
       if (!isAgentMode && att.kind === 'binary') {
         errors.push(
-          `当前为离线模式，无法附加文件「${att.filename}」 —— AI 无法读取本地路径。请启动 MiMo Serve 或仅附加图片`,
+          `当前为离线模式，无法附加文件「${att.filename}」 —— AI 无法读取本地路径。请重启应用以重连内核 或仅附加图片`,
         )
         continue
       }
@@ -113,7 +113,7 @@ export default function MessageInput() {
       const att = await attachmentFromPath(filePath)
       if (!isAgentMode && att.kind === 'binary') {
         addToast(
-          `当前为离线模式，无法附加文件「${att.filename}」 —— AI 无法读取本地路径。请启动 MiMo Serve 或仅附加图片`,
+          `当前为离线模式，无法附加文件「${att.filename}」 —— AI 无法读取本地路径。请重启应用以重连内核 或仅附加图片`,
           'error',
         )
         return

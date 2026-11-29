@@ -69,7 +69,7 @@ export default function ChatStatusBar({ hasMessages }: ChatStatusBarProps) {
       return {
         tone: 'warning',
         icon: <WifiOff size={12} strokeWidth={1.75} />,
-        text: `离线模式 — MiMo Serve 未连接，纯文本（无 Agent 能力）${providerNote}${ephemeralNote}`,
+        text: `离线模式 — Agent 内核未连接，纯文本（无 Agent 能力）${providerNote}${ephemeralNote}`,
       }
     }
     return null

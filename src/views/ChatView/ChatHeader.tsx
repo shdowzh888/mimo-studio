@@ -42,7 +42,7 @@ export default function ChatHeader() {
       <div className="flex items-center gap-2">
         <span
           className="flex items-center gap-1 text-2xs text-mc-text-muted"
-          title={isAgentMode ? 'Agent 模式：工具调用 / 文件操作 / 权限管理 均可用' : serverConnected ? 'MiMo Serve 已连接，正在就绪' : '离线模式：无 Agent 能力'}
+          title={isAgentMode ? 'Agent 模式：工具调用 / 文件操作 / 权限管理 均可用' : serverConnected ? 'Agent 内核已连接，正在就绪' : '离线模式：无 Agent 能力'}
         >
           <StatusDot
             tone={isAgentMode ? 'success' : serverConnected ? 'brand' : 'warning'}

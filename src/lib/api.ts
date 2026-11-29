@@ -37,6 +37,16 @@ export async function connectToServer(): Promise<boolean> {
   await waitForConnection(20000)
   if (getEngine().isConnected) {
     log.info('[API] opencode-v2 host ready')
+    // v2 分支没有轮询健康检查，成功即置 ready —— 否则 store 永远停在 initializing/disconnected
+    try {
+      const { useChatStore } = await import('@/stores/chatStore')
+      useChatStore.getState().setServerState({
+        status: 'ready',
+        port: 0,
+        password: '',
+        mode: 'opencode-v2',
+      })
+    } catch (e) { log.warn('[API] sync serverState ready failed:', e) }
     return true
   }
   log.error('[API] opencode-v2 host failed to start within timeout')

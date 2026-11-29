@@ -100,8 +100,21 @@ export default function ModelPicker({ variant = 'default' }: ModelPickerProps) {
     setConfiguredModels(configured)
 
     if (!currentModel) {
-      if (mimo.length > 0) setModel(mimo[0].providerId, mimo[0].modelId)
-      else if (configured.length > 0) setModel(configured[0].providerId, configured[0].modelId)
+      // 缺省模型优先挑「已配置 Key 的 provider」——内核目录首个可能是没配 Key 的计划类 Provider，
+      // 选它发送只会静默失败（内核 step.failed 无错误详情）
+      let picked: ModelOption | undefined
+      try {
+        const { loadAllApiKeys } = await import('@/lib/secret')
+        const keys = Object.keys(await loadAllApiKeys())
+        picked =
+          mimo.find(o => keys.includes(o.providerId)) ??
+          configured.find(o => keys.includes(o.providerId)) ??
+          mimo[0] ??
+          configured[0]
+      } catch {
+        picked = mimo[0] ?? configured[0]
+      }
+      if (picked) setModel(picked.providerId, picked.modelId)
     }
   }
 

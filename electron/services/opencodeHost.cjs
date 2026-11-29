@@ -142,10 +142,11 @@ function syncOpenCodeConfig(keys, params, modelsByProvider) {
       }
     }
 
-    // 无实际变化就不落盘：JSON 化会抹掉用户手写的 jsonc 注释，能不写就不写
+    // 无实际变化就不落盘：JSON 化会抹掉用户手写的 jsonc 注释，能不写就不写。
+    // 返回 false（未写入）同时告诉调用方「不用重启宿主」
     if (JSON.stringify(cfg) === beforeJson) {
       debugLog('[engine] opencode config 无变化，跳过写盘（保留用户注释）')
-      return true
+      return false
     }
     fs.mkdirSync(path.dirname(configPath), { recursive: true })
     fs.writeFileSync(configPath, JSON.stringify(cfg, null, 2))
@@ -322,13 +323,20 @@ async function createHost() {
 
   // 事件泵
   ;(async () => {
+    let ended = false
     try {
       for await (const ev of oc.events.subscribe()) {
         for (const payload of translateEvent(ev)) emit(payload)
       }
       debugLog('[engine] event stream ended')
+      ended = true
     } catch (e) {
       debugError('[engine] event stream error:', e.message)
+    }
+    // 流断掉说明本实例已死（重启/崩溃）：自愈重建，避免 UI 从此收不到任何事件
+    if (host === oc || ended) {
+      await stopHost()
+      ensureHost().catch((e) => debugError('[engine] 自愈重建失败:', e.message))
     }
   })()
 
@@ -409,10 +417,11 @@ function register() {
   ipcMain.handle('engine:session:prompt', async (_e, args) => {
     if (!host) throw new Error('host not running')
     const { sessionID, text, model } = args ?? {}
-    // v2 的模型选择在会话上（prompt 不带 model 参数）——模型变化时先 switchModel
+    // v2 的模型选择在会话上（prompt 不带 model 参数）——模型变化时先 switchModel。
+    // switchModel 的 model 形状 = { providerID, id }（实测探针确认，modelID 键名会报 Missing key）
     if (model?.providerID && model?.modelID) {
       try {
-        await host.session.switchModel({ sessionID, providerID: model.providerID, modelID: model.modelID })
+        await host.session.switchModel({ sessionID, model: { providerID: model.providerID, id: model.modelID } })
       } catch (e) {
         debugLog(`[engine] switchModel fallback (${e.message})`)
       }
@@ -485,8 +494,9 @@ function register() {
       keys = secret.getAllApiKeys()
     } catch {}
     if (providerID && apiKey) keys = { ...keys, [providerID]: apiKey }
-    syncOpenCodeConfig(keys)
-    if (host) { await stopHost(); await ensureHost() }
+    // 配置真有变化才重启宿主——重复 setAuth（双连接触发）不再制造重启竞态
+    const changed = syncOpenCodeConfig(keys)
+    if (changed && host) { await stopHost(); await ensureHost() }
     return { ok: true }
   })
 
@@ -498,8 +508,8 @@ function register() {
       const secret = require('./secret.cjs')
       keys = secret.getAllApiKeys()
     } catch {}
-    syncOpenCodeConfig(keys, params, modelsByProvider)
-    if (host) { await stopHost(); await ensureHost() }
+    const changed = syncOpenCodeConfig(keys, params, modelsByProvider)
+    if (changed && host) { await stopHost(); await ensureHost() }
     return { ok: true }
   })
 }

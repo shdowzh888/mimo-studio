@@ -28,6 +28,14 @@ npm run test                  # vitest run
 npm run electron:build:win    # 构建对应平台安装包（:mac / :linux / :all）
 ```
 
+**构建下载超时**：electron-builder 拉 electron/NSIS 资源偶发 ETIMEDOUT（GitHub 边缘节点抖动），重试通常自愈；连续失败时切国内镜像：
+
+```bash
+ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/" \
+ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-builder-binaries/" \
+npm run electron:build:win
+```
+
 **改完代码的最低自检**：`npm run typecheck && npm run lint && npm run test`。这三个都不 block 构建（lint 多为 warn），但别让它们退化。
 
 ## 架构（必读）

@@ -177,21 +177,80 @@ export class OpencodeV2Engine implements EngineClient {
 
   // === Message / Prompt API ===
 
-  async getMessages(sessionID: string, _opts?: { limit?: number; before?: string }): Promise<MessageWithParts[]> {
-    const msgs = await this.api().sessionMessages(sessionID)
-    return (Array.isArray(msgs) ? msgs : []).map((m: any) => ({
+  // v2 message 形状 = { id, type: 'user'|'assistant'|'idle'|'model-switched', time, agent,
+  //   model: {id, providerID}, content: [{type:'text'|..., text}] } —— 注意是 content 不是 v1 的 parts
+  private mapV2Message(m: any, sessionID: string): MessageWithParts | null {
+    if (!m || (m.type !== 'user' && m.type !== 'assistant')) return null
+    // v2 的 user 消息文本直接在 m.text（无 content/payload），assistant 的产出在 content[]
+    const content = (m.content ?? []).length
+      ? m.content
+      : m.type === 'user' && m.text
+        ? [{ type: 'text', text: m.text }]
+        : []
+    const parts = content
+      .map((c: any) => {
+        if (c?.type === 'text') return { type: 'text', text: c.text ?? '' }
+        if (c?.type === 'reasoning' || c?.type === 'thinking') return { type: 'reasoning', text: c.text ?? c.thinking ?? '' }
+        return null
+      })
+      .filter(Boolean)
+      .map((p: any, i: number) => ({ ...p, id: `${m.id}-${i}`, messageID: m.id })) as any[]
+    return {
       info: {
         id: m.id,
-        sessionID: m.sessionID ?? sessionID,
-        role: m.type === 'user' ? 'user' : m.type === 'assistant' ? 'assistant' : (m.role ?? 'assistant'),
-        time: m.time ?? { created: Date.now() },
+        sessionID,
+        role: m.type,
+        time: {
+          created: m.time?.created ?? Date.now(),
+          ...(m.time?.completed ? { completed: m.time.completed } : {}),
+        },
         agent: m.agent ?? 'build',
-        model: m.model ?? { providerID: '', modelID: '' },
+        model: m.model ? { providerID: m.model.providerID ?? '', modelID: m.model.id ?? '' } : { providerID: '', modelID: '' },
         tokens: m.tokens,
         cost: m.cost,
       },
-      parts: Array.isArray(m.parts) ? m.parts : [],
-    }))
+      parts,
+    } as unknown as MessageWithParts
+  }
+
+  async getMessages(sessionID: string, _opts?: { limit?: number; before?: string }): Promise<MessageWithParts[]> {
+    const msgs = await this.api().sessionMessages(sessionID)
+    return (Array.isArray(msgs) ? msgs : [])
+      .map((m: any) => this.mapV2Message(m, sessionID))
+      .filter(Boolean) as MessageWithParts[]
+  }
+
+  // 内嵌宿主的事件流不投递 message 事件（实测 2.4.2：系统事件正常、message 全缺）——
+  // 发送后主动轮询 message.list，把渲染所需事件按既有契约补发（part id 稳定 → 覆盖式幂等）
+  private polling = new Set<string>()
+
+  private async pollMessages(sessionID: string): Promise<void> {
+    console.log(`[OpencodeV2] poll start ${sessionID}`)
+    for (let i = 0; i < 200; i++) {
+      await new Promise(r => setTimeout(r, 1500))
+      try {
+        const msgs = await this.api().sessionMessages(sessionID)
+        const list = Array.isArray(msgs) ? msgs : []
+        const mapped = list.map((m: any) => this.mapV2Message(m, sessionID)).filter(Boolean) as MessageWithParts[]
+        for (const mm of mapped) {
+          // SSEEventPayload 的字面量联合没收录 session.idle，运行时 handler 已注册 —— 此处按 any 派发
+          this.dispatch({ type: 'message.updated', properties: { sessionID, info: mm.info } } as any)
+          for (const p of mm.parts) {
+            this.dispatch({ type: 'message.part.updated', properties: { sessionID, part: p } } as any)
+          }
+        }
+        const idleRow = list.find((m: any) => m.type === 'idle')
+        if (idleRow) {
+          console.log(`[OpencodeV2] poll idle @${i}, outcome:`, idleRow.outcome)
+          this.dispatch({ type: 'session.idle', properties: { sessionID } } as any)
+          break
+        }
+      } catch (e) {
+        console.warn(`[OpencodeV2] poll tick ${i} error:`, (e as any)?.message)
+      }
+    }
+    this.polling.delete(sessionID)
+    console.log(`[OpencodeV2] poll end ${sessionID}`)
   }
 
   async sendMessage(sessionID: string, parts: PartInput[], opts?: EngineSendMessageOptions): Promise<void> {
@@ -205,6 +264,12 @@ export class OpencodeV2Engine implements EngineClient {
       text,
       model: opts?.model ? { providerID: opts.model.providerID, modelID: opts.model.modelID } : undefined,
     })
+    console.log(`[OpencodeV2] prompt committed ${sessionID}`)
+    // prompt 返回即用户消息已提交；assistant 回复靠轮询补齐
+    if (!this.polling.has(sessionID)) {
+      this.polling.add(sessionID)
+      void this.pollMessages(sessionID)
+    }
   }
 
   async abortSession(sessionID: string): Promise<void> {
@@ -263,10 +328,9 @@ export class OpencodeV2Engine implements EngineClient {
   // === Auth API ===
 
   async setAuth(providerID: string, apiKey: string): Promise<void> {
+    // host 侧按配置变化决定是否重启（无变化不重启）——这里不能再 notify(false)，
+    // 否则启动期 connectToServer 的 setAuth 循环会把 store 反复打回 disconnected（离线横幅误报的根源）
     await this.api().setAuth(providerID, apiKey)
-    // 配置文件变更需要重建宿主才能让 provider 生效（host 侧已处理），重标连接状态
-    this.connected = false
-    this.notify(false)
   }
 
   async removeAuth(providerID: string): Promise<void> {

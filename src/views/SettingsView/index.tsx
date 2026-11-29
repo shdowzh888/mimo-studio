@@ -5,12 +5,12 @@ import { useState, useEffect } from 'react'
 import { isElectron, getAPI } from '@/lib/ipc'
 import { safeJsonParse } from '@/lib/safeJson'
 import { loadAllApiKeys, setApiKey, deleteApiKey } from '@/lib/secret'
-import { useMimoInstaller } from '@/hooks/useMimoInstaller'
-import { Settings as SettingsIcon, Palette, Info, Shield, Download, AlertCircle, CheckCircle, ChevronDown, ExternalLink, Monitor, Sun, Moon } from 'lucide-react'
+import { Settings as SettingsIcon, Palette, Info, Shield, CheckCircle, ChevronDown, ExternalLink, Monitor, Sun, Moon } from 'lucide-react'
 import { useThemeStore, type ThemeId } from '@/stores/themeStore'
 import { useUIStore } from '@/stores/uiStore'
 import { useChatStore, selectors } from '@/stores/chatStore'
 import { PROVIDER_TEMPLATES } from '@/config/providerTemplates'
+import { loadModelParams, saveModelParams, type ModelParamsMap, type ProviderParams } from '@/lib/modelParams'
 import Button from '@/components/ui/Button'
 import StatusDot from '@/components/ui/StatusDot'
 import Spinner from '@/components/ui/Spinner'
@@ -164,6 +164,18 @@ function ProvidersTab() {
 
   useEffect(() => { loadKeys() }, [])
 
+  // 参数面板：per-provider 参数 + 内核侧已知模型（写入配置时按模型条目落点）
+  const [paramsMap, setParamsMap] = useState<ModelParamsMap>({})
+  const [kernelModels, setKernelModels] = useState<Record<string, string[]>>({})
+  useEffect(() => { loadModelParams().then(setParamsMap).catch(() => {}) }, [])
+  useEffect(() => {
+    if (!serverOk) return
+    import('@/lib/engine').then(({ getEngine }) =>
+      getEngine().listProviders()
+        .then(ps => setKernelModels(Object.fromEntries((ps || []).map((p: any) => [p.id, (p.models || []).map((m: any) => m.id)]))))
+        .catch(() => {}))
+  }, [serverOk])
+
   const loadKeys = async () => {
     if (!isElectron()) return
     const keys = await loadAllApiKeys()
@@ -200,8 +212,8 @@ function ProvidersTab() {
     })
     if (serverOk) {
       try {
-        const { mimoClient } = await import('@/lib/mimoClient')
-        if (trimmed) { await mimoClient.setAuth(id, trimmed) } else { await mimoClient.removeAuth(id).catch(() => {}) }
+        const { getEngine } = await import('@/lib/engine')
+        if (trimmed) { await getEngine().setAuth(id, trimmed) } else { await getEngine().removeAuth(id).catch(() => {}) }
       } catch (e) { console.warn('[SettingsView] sync key to server failed:', e) }
     }
     setSaving(null)
@@ -220,29 +232,27 @@ function ProvidersTab() {
     }
   }
 
+  // 汇总所有已知模型 ID（内核目录 + 模板 + 动态拉取）—— 参数按模型条目写入内核配置
+  const collectModelsByProvider = (): Record<string, string[]> => {
+    const map: Record<string, string[]> = {}
+    const add = (id: string, ids: string[]) => {
+      if (!ids?.length) return
+      map[id] = [...new Set([...(map[id] || []), ...ids])]
+    }
+    for (const tpl of PROVIDER_TEMPLATES) add(tpl.id, tpl.models.map(m => m.id))
+    for (const [pid, models] of Object.entries(dynamicModels)) add(pid, models.map(m => m.id))
+    for (const [pid, ids] of Object.entries(kernelModels)) add(pid, ids)
+    return map
+  }
+
+  const saveParams = async (id: string, patch: Partial<ProviderParams>) => {
+    const next = { ...paramsMap, [id]: { ...paramsMap[id], ...patch } }
+    setParamsMap(next)
+    try { await saveModelParams(next, collectModelsByProvider()) } catch (e) { console.warn('[SettingsView] save params failed:', e) }
+  }
+
   return (
     <div className="max-w-2xl space-y-6">
-      {/* MiMo CLI */}
-      <div>
-        <h3 className="text-sm font-medium text-mc-text mb-3">MiMo Serve</h3>
-        <div className={`mc-card p-4 ${serverOk ? 'border-mc-success/30' : ''}`}>
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-mc-elevated flex items-center justify-center shrink-0">
-              <Shield size={16} strokeWidth={1.5} className={serverOk ? 'text-mc-success' : 'text-mc-text-muted'} />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <h4 className="text-xs font-medium text-mc-text">MiMo Auto</h4>
-                <StatusDot tone={serverOk ? 'success' : 'warning'} />
-                <span className="text-2xs text-mc-text-muted">{serverOk ? '已连接' : '未连接'}</span>
-              </div>
-              <p className="text-2xs text-mc-text-muted">官方免费模型，启动 mimo serve 即可使用完整 Agent 能力</p>
-            </div>
-          </div>
-          {!serverOk && <div className="mt-3 pt-3 border-t border-mc-border-subtle"><MimoCliInstall /></div>}
-        </div>
-      </div>
-
       {/* 外部 Provider */}
       <div>
         <h3 className="text-sm font-medium text-mc-text mb-1">外部 Provider</h3>
@@ -257,6 +267,8 @@ function ProvidersTab() {
               dynModels={dynamicModels[tpl.id]}
               isFetching={fetchingModels[tpl.id]}
               isSaving={saving === tpl.id}
+              params={paramsMap[tpl.id] || {}}
+              onParams={(patch) => saveParams(tpl.id, patch)}
               onSave={(key) => saveKey(tpl.id, key)}
             />
           ))}
@@ -268,13 +280,15 @@ function ProvidersTab() {
 }
 
 // === Provider 折叠卡片 ===
-function ProviderCard({ template, apiKey, isConfigured, dynModels, isFetching, isSaving, onSave }: {
+function ProviderCard({ template, apiKey, isConfigured, dynModels, isFetching, isSaving, params, onParams, onSave }: {
   template: typeof PROVIDER_TEMPLATES[number]
   apiKey: string
   isConfigured: boolean
   dynModels?: { id: string; name: string }[]
   isFetching?: boolean
   isSaving?: boolean
+  params: ProviderParams
+  onParams: (patch: Partial<ProviderParams>) => void
   onSave: (key: string) => void
 }) {
   const [expanded, setExpanded] = useState(!isConfigured)
@@ -326,6 +340,82 @@ function ProviderCard({ template, apiKey, isConfigured, dynModels, isFetching, i
               获取 Key <ExternalLink size={9} />
             </a>
           )}
+          {/* per-provider 参数（baseURL / 温度 / 最大输出） */}
+          <ParamsEditor params={params} onParams={onParams} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+// === 参数编辑器（per-provider，写入内核配置） ===
+function ParamsEditor({ params, onParams }: {
+  params: ProviderParams
+  onParams: (patch: Partial<ProviderParams>) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [baseURL, setBaseURL] = useState(params.baseURL || '')
+  const [maxTokens, setMaxTokens] = useState(params.maxTokens ? String(params.maxTokens) : '')
+  const [temp, setTemp] = useState<number | undefined>(params.temperature)
+
+  return (
+    <div className="pt-1">
+      <button
+        onClick={() => setOpen(!open)}
+        className="flex items-center gap-1 text-2xs text-mc-text-muted hover:text-mc-text transition-colors"
+      >
+        <ChevronDown size={10} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+        高级参数（Endpoint / 温度 / 最大输出）
+      </button>
+      {open && (
+        <div className="mt-2 space-y-2">
+          <div className="flex items-center gap-2">
+            <span className="text-2xs text-mc-text-muted w-14 shrink-0">Endpoint</span>
+            <input
+              type="text"
+              value={baseURL}
+              onChange={(e) => setBaseURL(e.target.value)}
+              onBlur={() => onParams({ baseURL: baseURL.trim() || undefined })}
+              placeholder="自定义 API 端点（留空用默认）"
+              className="flex-1 bg-mc-bg border border-mc-border rounded-md px-2.5 py-1 text-2xs text-mc-text focus:outline-none focus:border-mc-brand font-mono"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-2xs text-mc-text-muted w-14 shrink-0">温度</span>
+            <input
+              type="range" min={0} max={2} step={0.1}
+              value={temp ?? 0.7}
+              onChange={(e) => setTemp(parseFloat(e.target.value))}
+              onPointerUp={() => onParams({ temperature: temp })}
+              onKeyUp={() => onParams({ temperature: temp })}
+              className="flex-1 accent-mc-brand"
+            />
+            <span className="text-2xs text-mc-text w-9 text-right font-mono">{temp ?? '默认'}</span>
+            {temp !== undefined && (
+              <button
+                onClick={() => { setTemp(undefined); onParams({ temperature: undefined }) }}
+                className="text-2xs text-mc-text-muted hover:text-mc-text shrink-0"
+              >
+                重置
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-2xs text-mc-text-muted w-14 shrink-0">最大输出</span>
+            <input
+              type="number" min={128} step={128}
+              value={maxTokens}
+              onChange={(e) => setMaxTokens(e.target.value)}
+              onBlur={() => {
+                const n = parseInt(maxTokens, 10)
+                onParams({ maxTokens: Number.isFinite(n) && n > 0 ? n : undefined })
+              }}
+              placeholder="模型默认"
+              className="w-28 bg-mc-bg border border-mc-border rounded-md px-2.5 py-1 text-2xs text-mc-text focus:outline-none focus:border-mc-brand"
+            />
+            <span className="text-2xs text-mc-text-muted">tokens</span>
+          </div>
+          <p className="text-2xs text-mc-text-muted">写入内核配置并对该 Provider 全部模型生效，保存后内核自动重连</p>
         </div>
       )}
     </div>
@@ -376,55 +466,14 @@ function CustomProviderCard({ apiKeys, serverOk, onKeysUpdate }: {
             const updated = [...existing.filter((p: any) => p.id !== customId), { id: customId, name: name.trim(), endpoint: endpoint.trim(), type: 'openai-compatible' as const, models: [] }]
             await getAPI().settings.set('customProviders', JSON.stringify(updated))
             if (serverOk && apiKey.trim()) {
-              const { mimoClient } = await import('@/lib/mimoClient')
-              mimoClient.setAuth(customId, apiKey.trim()).catch(() => {})
+              const { getEngine } = await import('@/lib/engine')
+              getEngine().setAuth(customId, apiKey.trim()).catch(() => {})
             }
             onKeysUpdate(keys)
             setSaved(true)
           }}>添加</Button>
         </div>
       </div>
-    </div>
-  )
-}
-
-// === MiMo CLI Install ===
-function MimoCliInstall() {
-  const { status, version, log, progress, stepName, install, retry } = useMimoInstaller()
-
-  if (status === 'checking') return <p className="text-2xs text-mc-text-muted">检测 MiMo CLI...</p>
-  if (status === 'installed') return (
-    <div className="flex items-center gap-2 text-2xs text-mc-success"><CheckCircle size={12} />MiMo CLI 已安装{version ? ` (v${version})` : ''}</div>
-  )
-  if (status === 'connecting') return (
-    <div className="flex items-center gap-2 text-2xs text-mc-text-secondary"><Spinner size={12} />CLI 已安装，正在连接 MiMo 服务...</div>
-  )
-  if (status === 'installing') return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2 text-2xs text-mc-text-secondary">
-        {progress === null ? <Download size={12} className="animate-pulse text-mc-brand" /> : <span className="text-mc-brand text-xs font-medium">{progress}%</span>}
-        正在安装 MiMo CLI...
-      </div>
-      {stepName && <p className="text-2xs text-mc-text-muted">{stepName}</p>}
-      {progress !== null && (
-        <div className="w-full bg-mc-elevated rounded-full h-1.5 overflow-hidden">
-          <div className="bg-mc-brand h-1.5 rounded-full transition-all duration-300" style={{ width: `${Math.max(progress, 5)}%` }} />
-        </div>
-      )}
-      {log && <pre className="text-2xs text-mc-text-muted bg-mc-bg rounded p-2 max-h-[40px] overflow-y-auto font-mono">{log.slice(-300)}</pre>}
-    </div>
-  )
-  if (status === 'error') return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2 text-2xs text-mc-error"><AlertCircle size={12} />安装失败</div>
-      {log && <pre className="text-2xs text-mc-text-muted bg-mc-bg rounded p-2 max-h-[80px] overflow-y-auto font-mono">{log.slice(-300)}</pre>}
-      <button onClick={retry} className="text-2xs text-mc-brand hover:underline">重试安装</button>
-    </div>
-  )
-  return (
-    <div className="space-y-2">
-      <p className="text-2xs text-mc-text-muted">未安装 MiMo CLI — 安装后可获得完整 Agent 能力</p>
-      <Button variant="brand" size="sm" icon={<Download size={12} />} onClick={install}>安装 MiMo CLI</Button>
     </div>
   )
 }
@@ -458,12 +507,12 @@ function AboutTab() {
   return (
     <div className="max-w-lg space-y-4">
       <div className="text-center py-4 space-y-2">
-        <h2 className="text-lg font-light text-mc-text">MiMo Studio</h2>
+        <h2 className="text-lg font-light text-mc-text">暇客</h2>
         <p className="text-xs text-mc-text-muted">v{__APP_VERSION__}</p>
-        <p className="text-2xs text-mc-text-muted">基于 MiMo Code 开源项目 · AI Agent 编码工作站</p>
+        <p className="text-2xs text-mc-text-muted">基于 OpenCode 开源内核 · AI Agent 编码工作站</p>
       </div>
       <div className="mc-card p-4 space-y-2 text-xs text-mc-text-secondary">
-        <div className="flex justify-between"><span className="text-mc-text-muted">Electron</span><span>35.x</span></div>
+        <div className="flex justify-between"><span className="text-mc-text-muted">Electron</span><span>45.x</span></div>
         <div className="flex justify-between"><span className="text-mc-text-muted">React</span><span>19.x</span></div>
         <div className="flex justify-between"><span className="text-mc-text-muted">数据目录</span><span className="text-mc-text-muted font-mono text-2xs">~/.mimocode/</span></div>
       </div>

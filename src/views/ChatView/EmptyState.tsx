@@ -5,7 +5,7 @@ import { useChatStore, selectors } from '@/stores/chatStore'
 import { useUIStore } from '@/stores/uiStore'
 import { isElectron } from '@/lib/ipc'
 import { listApiKeyProviders } from '@/lib/secret'
-import { Download, Settings } from 'lucide-react'
+import { Settings } from 'lucide-react'
 
 const QUICK_PROMPTS = [
   '帮我写一个 Python 快速排序',
@@ -16,7 +16,7 @@ const QUICK_PROMPTS = [
 
 export default function EmptyState() {
   const sendMessage = useChatStore((s) => s.sendMessage)
-  const serverConnected = useChatStore(selectors.serverConnected)
+  const isInitializing = useChatStore(selectors.isInitializing)
   const serverReady = useChatStore(selectors.serverReady)
   const initError = useChatStore(selectors.initError)
   const retryInit = useChatStore((s) => s.retryInit)
@@ -31,7 +31,8 @@ export default function EmptyState() {
     }).catch(() => { setChecking(false) })
   }, [])
 
-  const canChat = serverReady || hasApiKeys
+  // 内核（opencode-v2）开箱即用但不自带任何 Key，无 Key 时走配置引导
+  const canChat = hasApiKeys
 
   // 需要用户操作的状态
   if (!checking && !canChat) {
@@ -51,7 +52,7 @@ export default function EmptyState() {
             </div>
           )}
           <div className="space-y-1.5">
-            <p className="text-sm text-mc-text-secondary">欢迎使用 MiMo Studio</p>
+            <p className="text-sm text-mc-text-secondary">欢迎使用 暇客</p>
             <p className="text-xs text-mc-text-muted">开始前请先完成一项配置：</p>
           </div>
           <div className="space-y-2.5 text-left">
@@ -62,23 +63,10 @@ export default function EmptyState() {
               }}
               className="w-full flex items-center gap-3 p-3 rounded-lg border border-mc-accent/30 bg-mc-accent/5 hover:bg-mc-accent/10 transition-colors group"
             >
-              <Download size={16} className="text-mc-accent shrink-0" />
+              <Settings size={16} className="text-mc-accent shrink-0" />
               <div className="text-left flex-1">
-                <p className="text-xs text-mc-text font-medium">安装 MiMo CLI（推荐）</p>
-                <p className="text-[10px] text-mc-text-muted">获得完整 Agent 能力：工具调用、文件操作、免费模型</p>
-              </div>
-            </button>
-            <button
-              onClick={() => {
-                useUIStore.getState().setCurrentView('settings')
-                useUIStore.getState().setSettingsTab('providers')
-              }}
-              className="w-full flex items-center gap-3 p-3 rounded-lg border border-mc-border hover:bg-mc-hover transition-colors group"
-            >
-              <Settings size={16} className="text-mc-text-muted shrink-0 group-hover:text-mc-text transition-colors" />
-              <div className="text-left flex-1">
-                <p className="text-xs text-mc-text font-medium">配置 API Key</p>
-                <p className="text-[10px] text-mc-text-muted">使用 OpenAI / Anthropic / DeepSeek 等外部模型（纯文本）</p>
+                <p className="text-xs text-mc-text font-medium">配置模型 API Key（推荐）</p>
+                <p className="text-[10px] text-mc-text-muted">OpenAI / DeepSeek / 智谱等任一 Provider，填 Key 即用</p>
               </div>
             </button>
           </div>
@@ -104,18 +92,18 @@ export default function EmptyState() {
         {/* Logo / Brand */}
         <div className="space-y-2">
           <div className="text-2xl font-light tracking-tight text-mc-text-secondary">
-            MiMo Studio
+            暇客
           </div>
           <p className="text-xs text-mc-text-muted">
             {initError
               ? `⚠️ ${initError}`
               : serverReady
                 ? 'AI 编码助手 · Agent 自动执行任务'
-                : serverConnected
-                  ? '正在初始化 MiMo 服务...'
+                : isInitializing
+                  ? '正在初始化 Agent 内核...'
                   : hasApiKeys
                     ? '离线模式 — 纯文本聊天（无 Agent 能力）'
-                    : '正在连接 MiMo Server...'}
+                    : '正在连接 Agent 内核...'}
           </p>
         </div>
 

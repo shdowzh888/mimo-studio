@@ -36,6 +36,15 @@ describe('translateModelError — 其他类别', () => {
     expect(translateModelError('You have exceeded your quota').category).toBe('rate-limit')
   })
 
+  it('免费额度用尽 → quota-exhausted（含重置时间提取）', () => {
+    const t = translateModelError(
+      '[FreeUsageLimitError] Free usage limit reached. Resets at 2026-11-30T00:00:00Z',
+    )
+    expect(t.category).toBe('quota-exhausted')
+    expect(t.suggestion).toContain('2026-11-30T00:00:00Z')
+    expect(translateModelError('Daily free quota exceeded').category).toBe('quota-exhausted')
+  })
+
   it('context length 超限 → context-too-long', () => {
     expect(translateModelError("This model's maximum context length is 8192 tokens").category).toBe('context-too-long')
     expect(translateModelError('Input is too long for this model').category).toBe('context-too-long')

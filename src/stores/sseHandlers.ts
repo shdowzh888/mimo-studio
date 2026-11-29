@@ -271,7 +271,9 @@ export function handleSessionError(
 ): Partial<ChatState> | null {
   const { error, sessionID } = payload.properties as any
   const sid = sessionID
-  const raw = `[${error?.name || 'Error'}] ${error?.message || 'Unknown error'}`
+  // 内核的 APIError 把真正的错误文案放在 data.message（顶层 message 常为空）
+  const errMsg = error?.data?.message || error?.message || 'Unknown error'
+  const raw = `[${error?.name || 'Error'}] ${errMsg}`
   // 检查这条会话的最近一条 user 消息是否带图片附件，辅助 vision 误判命中
   const lastUserMsg = sid
     ? [...(state.messages[sid] || [])].reverse().find((m) => m.info.role === 'user')

@@ -1,6 +1,6 @@
 // 技能全局状态 — SkillsView 与全局搜索共享
 import { create } from 'zustand'
-import { mimoClient } from '@/lib/mimoClient'
+import { getEngine } from '@/lib/engine'
 import { isElectron, getAPI } from '@/lib/ipc'
 import type { SkillInfo } from '@/lib/mimoTypes'
 
@@ -29,11 +29,11 @@ export const useSkillsStore = create<SkillsState>()((set, get) => ({
     if (get().loading) return
     set({ loading: true })
     try {
-      const available = await mimoClient.isAvailable()
+      const available = await getEngine().isAvailable()
       set({ serverConnected: available })
       let data: SkillInfo[] = []
       if (available) {
-        data = await mimoClient.listSkills()
+        data = await getEngine().listSkills()
       } else if (isElectron()) {
         data = await getAPI().files.readSkills()
       }

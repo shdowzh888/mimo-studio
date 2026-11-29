@@ -17,7 +17,7 @@ export interface TranslatedError {
   /** 原始错误，供 hover 或展开查看 */
   raw: string
   /** 错误类别，可用于 UI 决定显示什么操作按钮 */
-  category: 'vision-unsupported' | 'modality-unsupported' | 'auth' | 'rate-limit' | 'network' | 'context-too-long' | 'unknown'
+  category: 'vision-unsupported' | 'modality-unsupported' | 'auth' | 'quota-exhausted' | 'rate-limit' | 'network' | 'context-too-long' | 'unknown'
 }
 
 interface MatchContext {
@@ -47,6 +47,20 @@ const AUTH_PATTERNS: RegExp[] = [
 
 const RATE_LIMIT_PATTERNS: RegExp[] = [/\b429\b/, /rate.*limit/i, /quota/i, /too many requests/i]
 
+// 免费额度用尽（OpenCode Zen FreeUsageLimitError 等）：带每日重置时间，和普通限流分开提示
+const QUOTA_EXHAUSTED_PATTERNS: RegExp[] = [
+  /FreeUsageLimit/i,
+  /free (?:message|usage|tier).*(?:limit|exceed|exhausted)/i,
+  /(?:daily|free).*(?:quota|limit).*(?:exceed|exhausted|reached)/i,
+  /resets? (?:at|in)\s/i,
+]
+
+/** 从报错里抽取额度重置时间（如 "Resets at 2026-11-30T00:00:00Z" 或 "resets in 5 hours"） */
+function extractResetTime(text: string): string | undefined {
+  const m = text.match(/resets? (?:at|in)\s*[:：]?\s*([^\n;"']+)/i)
+  return m?.[1]?.trim() || undefined
+}
+
 const NETWORK_PATTERNS: RegExp[] = [
   /ECONNREFUSED/,
   /ECONNRESET/,
@@ -71,7 +85,19 @@ export function translateModelError(raw: string, ctx: MatchContext = {}): Transl
     return {
       category: 'vision-unsupported',
       friendly: '当前模型不支持图片输入',
-      suggestion: '请切换到支持视觉的模型（如 GPT-4o、Claude Sonnet/Opus、Gemini Pro），或移除图片后重发',
+      suggestion: '请切换到支持视觉的模型（如 GPT-5.x、Claude Sonnet/Opus、Gemini Pro），或移除图片后重发',
+      raw,
+    }
+  }
+
+  if (QUOTA_EXHAUSTED_PATTERNS.some((re) => re.test(text))) {
+    const resetTime = extractResetTime(text)
+    return {
+      category: 'quota-exhausted',
+      friendly: '免费额度已用完',
+      suggestion: resetTime
+        ? `额度将于 ${resetTime} 重置；现在可切换其他模型，或在「设置 → Provider」配置 API Key 继续使用`
+        : '额度每日重置；现在可切换其他模型，或在「设置 → Provider」配置 API Key 继续使用',
       raw,
     }
   }
@@ -80,7 +106,7 @@ export function translateModelError(raw: string, ctx: MatchContext = {}): Transl
     return {
       category: 'auth',
       friendly: 'API Key 无效或未授权',
-      suggestion: '请到「设置 → Provider」检查并更新 API Key',
+      suggestion: '请到「设置 → Provider」检查并更新 API Key（免费模型 Key 见 OpenCode Zen 卡片的获取引导）',
       raw,
     }
   }

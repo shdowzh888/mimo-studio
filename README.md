@@ -1,25 +1,25 @@
 <p align="center">
-  <img src="build/icon.png" width="128" alt="MiMo Studio" />
+  <img src="build/icon.png" width="128" alt="暇客 Xiake" />
 </p>
 
-<h1 align="center">MiMo Studio</h1>
+<h1 align="center">暇客</h1>
 
 <p align="center">
-  <strong>基于 MiMo Code 的 AI Agent 桌面工作站</strong>
+  <strong>AI Agent 桌面工作站 · 双内核 OpenCode / MiMo Code</strong>
 </p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" /></a>
-  <a href="https://gitee.com/shdowzh/mimo-studio/releases"><img src="https://img.shields.io/badge/release-v1.6.0-green.svg" /></a>
+  <a href="https://gitee.com/shdowzh/mimo-studio/releases"><img src="https://img.shields.io/badge/release-v1.7.0-green.svg" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
 </p>
 
 ---
 
-MiMo Studio 是 [MiMo Code](https://github.com/XiaomiMiMo/MiMo-Code) 的跨平台桌面客户端。MiMo Code 是一个完整的 AI 编码 Agent，具备工具调用、文件操作、终端命令执行等能力。本项目将其封装为开箱即用的桌面应用，提供简洁高效的交互界面。
+**暇客（Xiake）** 是 AI 编码 Agent 的跨平台桌面工作站：内置 **OpenCode v2** 与 **MiMo Code** 双内核（设置页一键切换），具备工具调用、文件操作、终端命令执行等完整 Agent 能力，珊瑚粉视觉 + 中文友好交互——让 Agent 干活，你摸鱼。
 
 <p align="center">
-  <img src="screenshots/chat-main.png" width="720" alt="MiMo Studio 聊天界面" />
+  <img src="screenshots/chat-main.png" width="720" alt="暇客 聊天界面" />
 </p>
 
 ## 特性
@@ -220,4 +220,4 @@ npm run electron:build  # 构建桌面安装包
 
 ## License
 
-MIT © MiMo Studio Contributors
+MIT © Xiake（暇客）Contributors

@@ -1,0 +1,39 @@
+// 模型参数 — per-provider 参数存 settings 表，经 engine:sync-config 写进内核配置
+//
+// 内核侧落点（OpenCode v2 config schema）：
+// - baseURL → provider.{id}.options.baseURL
+// - temperature / maxTokens → provider.{id}.models.{modelId}.options.*（自由对象，透传 AI SDK）
+// 参数对该 Provider 的全部已知模型生效；清除参数会从配置里摘除对应字段。
+
+import { isElectron, getAPI } from './ipc'
+import { getEngine } from './engine'
+
+export interface ProviderParams {
+  /** 覆盖该 Provider 的 API 端点（留空用模板默认） */
+  baseURL?: string
+  /** 采样温度 0–2；不下发则用模型默认 */
+  temperature?: number
+  /** 单次回复最大输出 tokens */
+  maxTokens?: number
+}
+
+export type ModelParamsMap = Record<string, ProviderParams>
+
+export async function loadModelParams(): Promise<ModelParamsMap> {
+  if (!isElectron()) return {}
+  try {
+    const raw = await getAPI().settings.get('modelParams')
+    return raw ? (JSON.parse(raw) as ModelParamsMap) : {}
+  } catch {
+    return {}
+  }
+}
+
+export async function saveModelParams(map: ModelParamsMap, modelsByProvider?: Record<string, string[]>): Promise<void> {
+  if (!isElectron()) return
+  await getAPI().settings.set('modelParams', JSON.stringify(map))
+  // 主进程合并进 opencode.jsonc 并重启宿主使其生效
+  await getAPI().engine.syncConfig({ params: map, modelsByProvider })
+  // 宿主重启完成后重标连接状态（connect 复用已运行的宿主，不会再次重启）
+  try { getEngine().connect({}) } catch {}
+}

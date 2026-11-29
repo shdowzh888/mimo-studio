@@ -1,6 +1,30 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  // === OpenCode v2 引擎（SDK 进程内宿主，事件经主进程翻译后桥接）===
+  engine: {
+    ensureHost: () => ipcRenderer.invoke('engine:ensureHost'),
+    stopHost: () => ipcRenderer.invoke('engine:stopHost'),
+    sessionList: () => ipcRenderer.invoke('engine:session:list'),
+    sessionCreate: (opts) => ipcRenderer.invoke('engine:session:create', opts),
+    sessionGet: (sessionID) => ipcRenderer.invoke('engine:session:get', sessionID),
+    sessionUpdate: (sessionID, data) => ipcRenderer.invoke('engine:session:update', sessionID, data),
+    sessionDelete: (sessionID) => ipcRenderer.invoke('engine:session:delete', sessionID),
+    sessionPrompt: (args) => ipcRenderer.invoke('engine:session:prompt', args),
+    sessionAbort: (sessionID) => ipcRenderer.invoke('engine:session:abort', sessionID),
+    sessionMessages: (sessionID) => ipcRenderer.invoke('engine:session:messages', sessionID),
+    skills: () => ipcRenderer.invoke('engine:skills'),
+    providers: () => ipcRenderer.invoke('engine:providers'),
+    permissionReply: (args) => ipcRenderer.invoke('engine:permission:reply', args),
+    setAuth: (providerID, apiKey) => ipcRenderer.invoke('engine:setAuth', providerID, apiKey),
+    syncConfig: (payload) => ipcRenderer.invoke('engine:sync-config', payload),
+    onEvent: (callback) => {
+      const handler = (_event, payload) => callback(payload)
+      ipcRenderer.on('engine:event', handler)
+      return () => ipcRenderer.removeListener('engine:event', handler)
+    },
+  },
+
   // === Mimo Server 管理 ===
   mimo: {
     startServer: () => ipcRenderer.invoke('mimo:startServer'),

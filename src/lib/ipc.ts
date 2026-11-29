@@ -38,6 +38,29 @@ export interface ElectronAPI {
     isEncryptionAvailable: () => Promise<boolean>
   }
 
+  // === OpenCode v2 引擎（SDK 进程内宿主，IPC 桥）===
+  engine: {
+    ensureHost: () => Promise<{ ok: boolean; reused?: boolean; running?: boolean; error?: string }>
+    stopHost: () => Promise<{ ok: boolean }>
+    sessionList: () => Promise<any[]>
+    sessionCreate: (opts?: { title?: string; parentID?: string; model?: unknown }) => Promise<any>
+    sessionGet: (sessionID: string) => Promise<any>
+    sessionUpdate: (sessionID: string, data: Record<string, unknown>) => Promise<any>
+    sessionDelete: (sessionID: string) => Promise<{ ok: boolean }>
+    sessionPrompt: (args: { sessionID: string; text: string; model?: { providerID: string; modelID: string } }) => Promise<any>
+    sessionAbort: (sessionID: string) => Promise<{ ok: boolean }>
+    sessionMessages: (sessionID: string) => Promise<any[]>
+    skills: () => Promise<any[]>
+    providers: () => Promise<any[]>
+    permissionReply: (args: { sessionID: string; requestID: string; reply: string; message?: string }) => Promise<{ ok: boolean }>
+    setAuth: (providerID: string, apiKey: string) => Promise<{ ok: boolean }>
+    syncConfig: (payload: {
+      params: Record<string, { baseURL?: string; temperature?: number; maxTokens?: number }>
+      modelsByProvider?: Record<string, string[]>
+    }) => Promise<{ ok: boolean }>
+    onEvent: (callback: (payload: { type: string; properties?: Record<string, unknown> }) => void) => () => void
+  }
+
   // === 终端 ===
   terminal: {
     create: (opts?: { shell?: string; cwd?: string }) => Promise<string>

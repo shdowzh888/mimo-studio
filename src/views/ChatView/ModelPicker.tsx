@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react'
 import { ChevronDown, Settings, Key, RefreshCw, Check, Circle } from 'lucide-react'
 import { useChatStore } from '@/stores/chatStore'
 import { useUIStore } from '@/stores/uiStore'
-import { mimoClient } from '@/lib/mimoClient'
+import { getEngine } from '@/lib/engine'
 import { fetchDynamicModels } from '@/lib/providerModels'
 import Spinner from '@/components/ui/Spinner'
 
@@ -13,7 +13,7 @@ interface ModelOption {
   modelId: string
   label: string
   providerName: string
-  source: 'mimo' | 'dynamic' | 'template'
+  source: 'dynamic' | 'template'
 }
 
 interface ModelPickerProps {
@@ -57,31 +57,25 @@ export default function ModelPicker({ variant = 'default' }: ModelPickerProps) {
     const mimo: ModelOption[] = []
     const configured: ModelOption[] = []
 
-    mimo.push({
-      providerId: 'mimo', modelId: '',
-      label: serverConnected ? 'MiMo Auto（默认）' : 'MiMo Auto（需连接 MiMo Serve）',
-      providerName: 'MiMo', source: 'mimo',
-    })
-
     if (serverConnected) {
-      try {
-        const data: any = await mimoClient.listProviders()
-        const all: any[] = Array.isArray(data) ? data : (data.all || [])
-        for (const p of all) {
-          const modelsRaw: any = p.models || {}
-          const modelList: any[] = Array.isArray(modelsRaw) ? modelsRaw : Object.values(modelsRaw)
-          for (const m of modelList) {
-            if (!m.id) continue
-            const isMimoProvider = p.id === 'mimo' || p.id === 'opencode'
-            if (isMimoProvider) {
-              if (mimo.length === 1 && mimo[0].modelId === '') mimo.length = 0
-              mimo.push({ providerId: p.id, modelId: m.id, label: m.name || m.id, providerName: p.name, source: 'mimo' })
-            } else {
-              configured.push({ providerId: p.id, modelId: m.id, label: `${p.name} · ${m.name || m.id}`, providerName: p.name, source: 'dynamic' })
+      // 宿主可能正处在 setAuth 的重启窗口（engine:providers 短暂返回空），重试几次拿全目录
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const data: any = await getEngine().listProviders()
+          const all: any[] = Array.isArray(data) ? data : (data.all || [])
+          // opencode-v2 单内核：全部 Provider 都来自内核目录，不再有「MiMo Auto」默认项
+          for (const p of all) {
+            const modelsRaw: any = p.models || {}
+            const modelList: any[] = Array.isArray(modelsRaw) ? modelsRaw : Object.values(modelsRaw)
+            for (const m of modelList) {
+              if (!m.id) continue
+              mimo.push({ providerId: p.id, modelId: m.id, label: `${p.name} · ${m.name || m.id}`, providerName: p.name, source: 'dynamic' })
             }
           }
-        }
-      } catch { }
+          if (mimo.length > 0) break
+        } catch { }
+        if (attempt < 2) await new Promise(r => setTimeout(r, 1500))
+      }
     }
 
     if (!serverConnected || configured.length === 0) {
@@ -117,14 +111,14 @@ export default function ModelPicker({ variant = 'default' }: ModelPickerProps) {
   }
 
   const allOptions = [
-    ...(mimoModels.length > 0 ? [{ label: serverConnected ? 'MiMo Code 模型' : 'MiMo（需连接 MiMo Serve）', items: mimoModels }] : []),
-    ...(configuredModels.length > 0 ? [{ label: serverConnected ? '更多模型（经 MiMo Code）' : '离线可用（仅文本）', items: configuredModels }] : []),
+    ...(mimoModels.length > 0 ? [{ label: '内核模型', items: mimoModels }] : []),
+    ...(configuredModels.length > 0 ? [{ label: serverConnected ? '其他可用模型' : '离线可用（仅文本）', items: configuredModels }] : []),
   ]
 
   const isActive = (opt: ModelOption) => currentProvider === opt.providerId && currentModel === opt.modelId
 
   const activeOption = allOptions.flatMap(g => g.items).find(o => isActive(o))
-  const displayName = activeOption?.label || (serverConnected ? 'MiMo Auto' : '选择模型')
+  const displayName = activeOption?.label || '选择模型'
 
   const isCompact = variant === 'compact'
 
@@ -154,7 +148,6 @@ export default function ModelPicker({ variant = 'default' }: ModelPickerProps) {
             <div key={gi}>
               <div className="px-3 py-1.5 text-2xs font-semibold text-mc-text-muted uppercase tracking-wider border-b border-mc-border-subtle/50">
                 {group.label}
-                {serverConnected && group.items === mimoModels && group.items.length > 0 && group.items[0]?.providerId === 'mimo' && <span className="ml-1 text-mc-success normal-case font-normal">✓</span>}
               </div>
               {group.items.map((opt) => (
                 <button

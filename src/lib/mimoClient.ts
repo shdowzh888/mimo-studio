@@ -14,10 +14,11 @@ import type {
   GlobalSSEEvent,
   SSEEventPayload,
 } from './mimoTypes'
+import type { EngineClient, EngineConnectOptions, EngineSendMessageOptions } from './engine/types'
 
 type EventHandler = (payload: SSEEventPayload, event: GlobalSSEEvent) => void
 
-export class MimoClient {
+export class MimoClient implements EngineClient {
   private baseUrl = ''
   private password = ''
   private abortController: AbortController | null = null
@@ -50,9 +51,9 @@ export class MimoClient {
    * 连接到 mimo serve
    * 启动 SSE 事件流，自动重连
    */
-  connect(port: number, password?: string, onConnectionChange?: (connected: boolean) => void): () => void {
-    this.baseUrl = `http://127.0.0.1:${port}`
-    this.password = password || ''
+  connect(opts: EngineConnectOptions, onConnectionChange?: (connected: boolean) => void): () => void {
+    this.baseUrl = `http://127.0.0.1:${opts.port ?? 0}`
+    this.password = opts.password || ''
     // 连接重置：新 connect 视为全新会话，清掉退避计数
     this.reconnectAttempts = 0
     // 先把上一条 SSE 流彻底中止：它的 abortController 即将被本次覆盖，
@@ -187,7 +188,7 @@ export class MimoClient {
    * 发送消息（prompt_async — 火后不理）
    * 所有更新通过 SSE 事件流推送
    */
-  async sendMessage(sessionID: string, parts: PartInput[], opts?: { model?: { providerID: string; modelID: string }; agent?: string }): Promise<void> {
+  async sendMessage(sessionID: string, parts: PartInput[], opts?: EngineSendMessageOptions): Promise<void> {
     const body: Record<string, unknown> = { parts }
     if (opts?.model) body.model = opts.model
     if (opts?.agent) body.agent = opts.agent

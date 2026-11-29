@@ -110,8 +110,8 @@ describe('连接生命周期', () => {
     )
 
     const calls: string[] = []
-    client.connect(1111, '', () => calls.push('first'))
-    client.connect(2222, '', () => calls.push('second'))
+    client.connect({ port: 1111 }, () => calls.push('first'))
+    client.connect({ port: 2222 }, () => calls.push('second'))
 
     await new Promise((r) => setTimeout(r, 20))
 
@@ -133,7 +133,7 @@ describe('连接生命周期', () => {
 
     const calls: boolean[] = []
     client.onConnectionChange((c) => calls.push(c))
-    client.connect(3333, '')
+    client.connect({ port: 3333 })
 
     await new Promise((r) => setTimeout(r, 20))
 
@@ -154,9 +154,9 @@ describe('连接生命周期', () => {
       })
     )
 
-    client.connect(4444, '')
+    client.connect({ port: 4444 })
     await new Promise((r) => setTimeout(r, 20))
-    client.connect(5555, '')
+    client.connect({ port: 5555 })
     await new Promise((r) => setTimeout(r, 20))
 
     expect(signals).toHaveLength(2)

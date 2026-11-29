@@ -5,7 +5,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { useChatStore, selectors } from '@/stores/chatStore'
 import { useUIStore } from '@/stores/uiStore'
 import { isElectron, getAPI } from '@/lib/ipc'
-import { mimoClient } from '@/lib/mimoClient'
+import { getEngine } from '@/lib/engine'
 import { Sparkles, Plus, Trash2, BookOpen, Edit, EyeOff, Download, Package, User, Layers, ExternalLink } from 'lucide-react'
 import Button from '@/components/ui/Button'
 import Modal from '@/components/ui/Modal'
@@ -48,10 +48,11 @@ export default function SkillsView() {
   const loadSkills = async () => {
     setLoading(true)
     try {
-      const available = await mimoClient.isAvailable()
+      const engine = getEngine()
+      const available = await engine.isAvailable()
       setServerConnected(available)
       if (available) {
-        const data = await mimoClient.listSkills()
+        const data = await engine.listSkills()
         setSkills(data || [])
       } else if (isElectron()) {
         const data = await getAPI().files.readSkills()

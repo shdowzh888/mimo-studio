@@ -1,10 +1,10 @@
 {
   "name": "mimo-studio",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "type": "module",
-  "description": "MiMo Studio — 基于 MiMo Code 的 AI Agent 桌面工作站，支持工具调用、文件操作、多模型切换",
+  "description": "暇客 Xiake — AI 编码 Agent 桌面工作站（OpenCode / MiMo Code 双内核），支持工具调用、文件操作、多模型切换",
   "main": "electron/main.cjs",
-  "author": "MiMo Studio Contributors <mimo-studio@outlook.com>",
+  "author": "Xiake Contributors <mimo-studio@outlook.com>",
   "license": "MIT",
   "homepage": "https://gitee.com/shdowzh/mimo-studio",
   "repository": {
@@ -24,16 +24,17 @@
     "test:watch": "vitest",
     "electron:dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
     "electron:build": "vite build && electron-builder --publish never",
-    "electron:build:win": "vite build && electron-builder --win --publish never",
-    "electron:build:mac": "vite build && electron-builder --mac --publish never",
-    "electron:build:linux": "vite build && electron-builder --linux --publish never",
-    "electron:build:all": "vite build && electron-builder --win --mac --linux --publish never",
+    "electron:build:win": "vite build && node scripts/build-sdk-bundle.cjs && electron-builder --win --publish never",
+    "electron:build:mac": "vite build && node scripts/build-sdk-bundle.cjs && electron-builder --mac --publish never",
+    "electron:build:linux": "vite build && node scripts/build-sdk-bundle.cjs && electron-builder --linux --publish never",
+    "electron:build:all": "vite build && node scripts/build-sdk-bundle.cjs && electron-builder --win --mac --linux --publish never",
     "opencode:build": "node scripts/build-opencode.cjs",
-    "release": "node scripts/release.cjs"
+    "release": "node scripts/release.cjs",
+    "postinstall": "node scripts/strip-watcher-gyp.cjs"
   },
   "build": {
-    "appId": "com.mimocode.studio",
-    "productName": "MiMo Studio",
+    "appId": "com.shdwzh.xiake",
+    "productName": "暇客",
     "publish": {
       "provider": "github",
       "owner": "shdowzh888",
@@ -49,7 +50,6 @@
     ],
     "asar": true,
     "asarUnpack": [
-      "node_modules/better-sqlite3/**",
       "opencode-dist/**"
     ],
     "win": {
@@ -62,7 +62,7 @@
         }
       ],
       "icon": "build/icon.ico",
-      "artifactName": "MiMo-Studio-Setup-${version}-win-x64.${ext}"
+      "artifactName": "Xiake-Setup-${version}-win-x64.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -82,7 +82,7 @@
         }
       ],
       "icon": "build/icon.png",
-      "artifactName": "MiMo-Studio-${version}-mac-${arch}.${ext}",
+      "artifactName": "Xiake-${version}-mac-${arch}.${ext}",
       "category": "public.app-category.developer-tools"
     },
     "linux": {
@@ -107,16 +107,17 @@
         }
       ],
       "icon": "build/icon.png",
-      "artifactName": "MiMo-Studio-${version}-linux-${arch}.${ext}",
+      "artifactName": "Xiake-${version}-linux-${arch}.${ext}",
       "category": "Development"
     }
   },
   "dependencies": {
-    "better-sqlite3": "^11.9.1",
+    "@opencode/sdk": "^2.4.2",
     "dompurify": "^3.4.10",
     "electron-updater": "^6.8.9",
     "lucide-react": "^1.18.0",
     "marked": "^15.0.8",
+    "node-abi": "^4.43.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.17.0",
@@ -135,7 +136,7 @@
     "@vitejs/plugin-react": "^4.4.1",
     "autoprefixer": "^10.4.21",
     "concurrently": "^10.0.3",
-    "electron": "^35.2.1",
+    "electron": "^45.5.0",
     "electron-builder": "^26.0.12",
     "eslint": "^10.5.0",
     "eslint-config-prettier": "^10.1.8",
@@ -148,6 +149,10 @@
     "typescript-eslint": "^8.61.1",
     "vite": "^6.3.5",
     "vitest": "^4.1.9",
-    "wait-on": "^9.0.10"
+    "wait-on": "^9.0.10",
+    "node-abi": "^4.43.0"
+  },
+  "overrides": {
+    "node-abi": "^4.43.0"
   }
 }

@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { isElectron, getAPI } from '@/lib/ipc'
-import { mimoClient } from '@/lib/mimoClient'
+import { getEngine } from '@/lib/engine'
 import { Terminal as TerminalIcon, AlertCircle, Trash2 } from 'lucide-react'
 import StatusDot from '@/components/ui/StatusDot'
 
@@ -19,7 +19,7 @@ export default function TerminalView() {
 
   useEffect(() => {
     const check = async () => {
-      try { setServerConnected(await mimoClient.isAvailable()) }
+      try { setServerConnected(await getEngine().isAvailable()) }
       catch { setServerConnected(false) }
     }
     check()
@@ -85,8 +85,8 @@ export default function TerminalView() {
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
       safeFit()
 
-      const pty = await mimoClient.createPty({})
-      const ws = mimoClient.connectPty(pty.id)
+      const pty = await getEngine().createPty({})
+      const ws = getEngine().connectPty(pty.id)
       ws.binaryType = 'arraybuffer'
 
       ws.onmessage = (e) => {

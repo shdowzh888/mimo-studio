@@ -5,7 +5,7 @@ import Onboarding from '@/components/Onboarding'
 import { useUIStore } from '@/stores/uiStore'
 import { useThemeStore } from '@/stores/themeStore'
 import { isElectron, getAPI } from '@/lib/ipc'
-import { mimoClient } from '@/lib/mimoClient'
+import { getEngine } from '@/lib/engine'
 import { useChatStore } from '@/stores/chatStore'
 import { connectToServer } from '@/lib/api'
 import ChatView from '@/views/ChatView'
@@ -36,9 +36,9 @@ function App() {
   const CurrentView = viewMap[currentView]
   const [showOnboarding, setShowOnboarding] = useState(false)
 
-  // 注册 mimoClient 连接状态 → zustand store 的同步
+  // 注册引擎连接状态 → zustand store 的同步
   useEffect(() => {
-    const unsub = mimoClient.onConnectionChange((connected) => {
+    const unsub = getEngine().onConnectionChange((connected) => {
       const state = useChatStore.getState()
       if (connected) {
         const prev = state.serverState
@@ -75,13 +75,16 @@ function App() {
     if (_appInitialized || !isElectron()) return
     _appInitialized = true
 
-    const initSSE = useChatStore.getState().initSSE
-    const loadSessions = useChatStore.getState().loadSessions
-    const unsubSSE = initSSE()
+    let unsubSSE: (() => void) | undefined
+    ;(async () => {
+      const initSSE = useChatStore.getState().initSSE
+      const loadSessions = useChatStore.getState().loadSessions
+      unsubSSE = initSSE()
 
-    connectToServer().then(connected => {
-      if (connected) loadSessions()
-    })
+      connectToServer().then(connected => {
+        if (connected) loadSessions()
+      })
+    })()
 
     return () => { unsubSSE?.() }
   }, [])

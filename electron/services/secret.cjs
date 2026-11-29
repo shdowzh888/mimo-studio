@@ -7,6 +7,9 @@
 
 const { safeStorage } = require('electron')
 const { getDb } = require('./database.cjs')
+const fs = require('fs')
+const path = require('path')
+const os = require('os')
 
 const KEY_ENCRYPTED = 'apiKeys.encrypted'
 const KEY_LEGACY_PLAINTEXT = 'apiKeys'
@@ -138,6 +141,9 @@ function getAllApiKeys() {
   }
   return out
 }
+
+// syncKernelConfig（mimocode.jsonc 凭据同步）已随 mimocode 内核一起移除：
+// 产品只走 opencode-v2，凭据经 opencodeHost.syncOpenCodeConfig 写 opencode.jsonc。
 
 module.exports = {
   isEncryptionAvailable,

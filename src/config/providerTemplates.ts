@@ -104,8 +104,8 @@ export const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     website: 'https://open.bigmodel.cn/',
     models: [
       // glm-4-plus / glm-4-flash 已不在官方模型参数可选值
-      { id: 'glm-5.2', name: 'GLM-5.2', description: '旗舰，1M 上下文', capabilities: ['tools'] },
-      { id: 'glm-5.1', name: 'GLM-5.1', description: '上一代旗舰', capabilities: ['tools'] },
+      { id: 'glm-5.4', name: 'GLM-5.4', description: '最新旗舰，Loop Transformer', capabilities: ['tools'] },
+      { id: 'glm-5.2', name: 'GLM-5.2', description: '上一代旗舰，1M 上下文', capabilities: ['tools'] },
       { id: 'glm-4.7', name: 'GLM-4.7', description: '实惠之选', capabilities: ['tools'] },
     ],
   },
@@ -246,14 +246,7 @@ export const PROVIDER_TEMPLATES: ProviderTemplate[] = [
 
 /** Coding Plan — 推荐用于编程的模型组合 */
 export const CODING_PLANS = [
-  {
-    name: 'MiMo Free',
-    description: 'MiMo 免费模型，随时可用',
-    providerId: 'mimo',
-    modelId: '',
-    icon: '🚀',
-    requiresKey: false,
-  },
+  // MiMo Free 已移除：小米免费模型停服（[APIError] 401），免费路径见 provider 'opencode'（OpenCode Zen）
   {
     name: 'Claude Code',
     description: 'Claude Sonnet 5 — AI 编程标杆',

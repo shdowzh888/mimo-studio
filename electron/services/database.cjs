@@ -1,7 +1,15 @@
 // MiMo Code Desktop — Electron Main Process
 // 数据库服务：SQLite 初始化 + 受控 schema 迁移
+//
+// 驱动说明：原来用 better-sqlite3（原生模块）。v13 起不再发布 Electron 预编译，
+// 而 Electron 45 内置的 node:sqlite（Node 24）能力已完全覆盖本应用的使用面
+// （exec / prepare.get/all/run / PRAGMA / 事务），故迁移到内置驱动：
+// - 不再有原生模块 → 构建无需预编译/编译器，CI 与本地一致
+// - 数据文件格式不变，老库直接打开
+// 兼容层：better-sqlite3 的 db.pragma(source, {simple}) 与 db.transaction(fn)
+// 两个惯用法在 initDatabase 里以同签名补回，消费方（secret.cjs 等）无需改动。
 
-const Database = require('better-sqlite3')
+const { DatabaseSync } = require('node:sqlite')
 const path = require('path')
 const os = require('os')
 const fs = require('fs')
@@ -14,6 +22,31 @@ function getDbPath() {
 
 function getMimoDataDir() {
   return path.join(os.homedir(), '.mimocode')
+}
+
+// better-sqlite3 兼容层：
+// - db.pragma(source, { simple })  → PRAGMA 语句，simple 时取标量
+// - db.transaction(fn)             → BEGIN/COMMIT/ROLLBACK 包装（保持原签名可传参）
+function attachCompat(db) {
+  db.pragma = (source, opts) => {
+    const row = db.prepare(`PRAGMA ${source}`).get()
+    if (opts?.simple) {
+      const v = row ? Object.values(row)[0] : undefined
+      return v
+    }
+    return row
+  }
+  db.transaction = (fn) => (...args) => {
+    db.exec('BEGIN')
+    try {
+      const result = fn(...args)
+      db.exec('COMMIT')
+      return result
+    } catch (e) {
+      try { db.exec('ROLLBACK') } catch {}
+      throw e
+    }
+  }
 }
 
 // ────────────────────────────────────────────────────────────
@@ -131,7 +164,7 @@ function runMigrations(db) {
   const runAll = db.transaction(() => {
     for (let v = current; v < MIGRATIONS.length; v++) {
       MIGRATIONS[v](db)
-      db.pragma(`user_version = ${v + 1}`)
+      db.exec(`PRAGMA user_version = ${v + 1}`)
       console.log(`[db]   migrated to v${v + 1}`)
     }
   })
@@ -145,9 +178,10 @@ function initDatabase() {
   }
 
   const dbPath = getDbPath()
-  db = new Database(dbPath)
-  db.pragma('journal_mode = WAL')
-  db.pragma('foreign_keys = ON')
+  db = new DatabaseSync(dbPath)
+  db.exec('PRAGMA journal_mode = WAL')
+  db.exec('PRAGMA foreign_keys = ON')
+  attachCompat(db)
 
   runMigrations(db)
   return db

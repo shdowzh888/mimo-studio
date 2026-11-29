@@ -4,7 +4,6 @@
 
 import {
   MessageSquare,
-  Terminal,
   Brain,
   Sparkles,
   Plug,
@@ -21,7 +20,7 @@ import SidebarItem from './SidebarItem'
 import type { ViewId } from '@/lib/types'
 
 const MAIN_NAV: { id: ViewId; icon: typeof MessageSquare; label: string }[] = [
-  { id: 'terminal', icon: Terminal, label: '终端' },
+  // terminal 视图依赖 fork 内核 PTY，opencode-v2 单内核下不可用，暂从导航移除
   { id: 'memory', icon: Brain, label: '记忆' },
   { id: 'skills', icon: Sparkles, label: '技能' },
   { id: 'mcp', icon: Plug, label: 'MCP' },
@@ -60,7 +59,7 @@ export default function Sidebar() {
             <div className="w-7 h-7 rounded-lg bg-mc-brand-soft flex items-center justify-center shrink-0">
               <MessageSquare size={15} className="text-mc-brand" />
             </div>
-            <span className="text-sm font-semibold text-mc-text truncate">MiMo Studio</span>
+            <span className="text-sm font-semibold text-mc-text truncate">暇客</span>
           </div>
         )}
         {sidebarCollapsed && (

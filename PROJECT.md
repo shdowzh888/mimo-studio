@@ -1,4 +1,6 @@
-# MiMo Studio — 项目文档
+# 暇客（Xiake）— 项目文档
+
+> 命名沿革：产品名 MiMo Studio → **暇客（Xiake）**（v1.6.0 后）；`mimo-app://` 协议、`~/.mimocode` 数据目录、npm 包名 `mimo-studio` 均保持不变。下文历史章节中的 MiMo Studio 为当时名称，按上下文理解。
 
 ## 目录
 1. [项目概述](#1-项目概述)

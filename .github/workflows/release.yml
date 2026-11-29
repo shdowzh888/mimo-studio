@@ -19,18 +19,18 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
       - run: npm install
-      - run: npx vite build
-      # 不内置 MiMo CLI — 用户首次启动时自动下载（优先自有码云 release 资产）
+      - run: npx vite build && node scripts/build-sdk-bundle.cjs
+      # opencode-v2 内核以 SDK 内嵌进安装包，无需任何 CLI 下载
       - name: Build macOS (${{ matrix.arch }})
         run: npx electron-builder --mac --${{ matrix.arch }} --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.arch }}
-          path: release/MiMo-Studio-*.dmg
+          path: release/Xiake-*.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.arch }}-tarxz
-          path: release/MiMo-Studio-*-mac-*.tar.xz
+          path: release/Xiake-*-mac-*.tar.xz
 
   # ── Linux (AppImage + deb) ───────────────────────────────
   linux:
@@ -43,22 +43,21 @@ jobs:
           sudo apt-get update && sudo apt-get install -y ruby
           sudo gem install fpm
       - run: npm install
-      - run: npx vite build
-      # 不内置 MiMo CLI — 用户首次启动时自动下载（优先自有码云 release 资产）
+      - run: npx vite build && node scripts/build-sdk-bundle.cjs
       - name: Build Linux
         run: npx electron-builder --linux AppImage deb tar.xz --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: linux-appimage
-          path: release/MiMo-Studio-*.AppImage
+          path: release/Xiake-*.AppImage
       - uses: actions/upload-artifact@v4
         with:
           name: linux-deb
-          path: release/MiMo-Studio-*.deb
+          path: release/Xiake-*.deb
       - uses: actions/upload-artifact@v4
         with:
           name: linux-tar-xz
-          path: release/MiMo-Studio-*-linux-*.tar.xz
+          path: release/Xiake-*-linux-*.tar.xz
 
   # ── Windows (NSIS) ───────────────────────────────────────
   windows:
@@ -68,8 +67,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
       - run: npm install
-      - run: npx vite build
-      # 不内置 MiMo CLI — 用户首次启动时自动下载（优先自有码云 release 资产）
+      - run: npx vite build && node scripts/build-sdk-bundle.cjs
       - name: Build Windows
         run: npx electron-builder --win --publish never
       # 只上传 Windows 的更新元数据（latest.yml + blockmap）：
@@ -80,45 +78,9 @@ jobs:
         with:
           name: windows-setup
           path: |
-            release/MiMo-Studio-Setup-*.exe
+            release/Xiake-Setup-*.exe
             release/*.exe.blockmap
             release/latest.yml
-
-  # ── MiMo CLI 归档转存（自有码云 release 的国内下载源）──────
-  # 官方镜像 gitee.com/mirrors/mimocode 不同步 release 附件（实测全版本 404），
-  # 故 CI 从上游拉归档转存到本项目同名 release，安装器按应用 tag 寻址。
-  # 上游出新版时同步 bump MIMO_CLI_VERSION（版本号必须真实存在，否则 curl 404 → 整个发版 job 挂）。
-  # 四件套约 157MB/版（win-x64 46 + darwin-arm64 32 + darwin-x64 35 + linux-x64 44），
-  # 码云总配额 1GB → 发新版前务必删掉旧 release 的 mimocode-* 资产（见 AGENTS.md 的删旧 release 约定）。
-  # 平台覆盖 = 应用实际发布的平台：macOS 同时发 x64 与 arm64，Windows/Linux 只发 x64。
-  cli-assets:
-    runs-on: ubuntu-latest
-    env:
-      MIMO_CLI_VERSION: v0.1.17
-    steps:
-      - name: Download upstream CLI archives
-        run: |
-          set -e
-          mkdir -p cli-assets && cd cli-assets
-          BASE="https://github.com/XiaomiMiMo/MiMo-Code/releases/download/${MIMO_CLI_VERSION}"
-          curl -fSL --retry 3 --retry-delay 5 -o mimocode-windows-x64.zip  "$BASE/mimocode-windows-x64.zip"
-          curl -fSL --retry 3 --retry-delay 5 -o mimocode-darwin-arm64.zip "$BASE/mimocode-darwin-arm64.zip"
-          curl -fSL --retry 3 --retry-delay 5 -o mimocode-darwin-x64.zip   "$BASE/mimocode-darwin-x64.zip"
-          curl -fSL --retry 3 --retry-delay 5 -o mimocode-linux-x64.tar.gz "$BASE/mimocode-linux-x64.tar.gz"
-          # 上游为 MIT 许可：再分发二进制必须附带许可声明（tag 里没有就回退 main）
-          curl -fSL --retry 3 --retry-delay 5 -o mimocode-LICENSE.txt \
-            "https://raw.githubusercontent.com/XiaomiMiMo/MiMo-Code/${MIMO_CLI_VERSION}/LICENSE" \
-            || curl -fSL --retry 3 --retry-delay 5 -o mimocode-LICENSE.txt \
-            "https://raw.githubusercontent.com/XiaomiMiMo/MiMo-Code/main/LICENSE"
-      - name: Generate SHA256SUMS
-        run: |
-          cd cli-assets
-          sha256sum mimocode-windows-x64.zip mimocode-darwin-arm64.zip mimocode-darwin-x64.zip mimocode-linux-x64.tar.gz > SHA256SUMS
-          cat SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mimo-cli-assets
-          path: cli-assets/*
 
   # ── GitHub Release ─────────────────────────────────────
   github-release:
@@ -142,14 +104,14 @@ jobs:
 
   # ── Gitee Release (aggregator) ───────────────────────────
   gitee-release:
-    needs: [macos, linux, windows, cli-assets]
+    needs: [macos, linux, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/download-artifact@v4
 
-      # 码云附件总配额只有 1GB：应用制品约 400MB + CLI 归档 157MB ≈ 560MB/版本，
-      # 装不下两个版本 —— 不清理的话新版本上传会直接失败。
+      # 码云附件总配额只有 1GB：应用制品约 400MB/版本，装不下两个版本
+      # —— 不清理的话新版本上传会直接失败。
       # 码云 API v5 没有"删除单个附件"的端点（实测 DELETE /attach_files/{name} → 404），
       # 只能整体删除 release（DELETE /releases/{id} 带 token 可用）。所以策略是：
       #   发版前清空本仓库的 release 记录 → 下面步骤重建当前版本并上传全部资产。
@@ -248,7 +210,7 @@ jobs:
             echo "==> 创建码云 release: $TAG"
             RESP=$(curl -sS -X POST "$API_BASE/releases?access_token=$TOKEN" \
               -H "Content-Type: application/json" \
-              -d "{\"tag_name\":\"$TAG\",\"name\":\"MiMo Studio $TAG_NUM\",\"body\":\"Release $TAG_NUM\",\"prerelease\":false,\"target_commitish\":\"main\"}" || true)
+              -d "{\"tag_name\":\"$TAG\",\"name\":\"暇客 $TAG_NUM\",\"body\":\"Release $TAG_NUM\",\"prerelease\":false,\"target_commitish\":\"main\"}" || true)
             RELEASE_ID=$(printf '%s' "$RESP" | jq -r '.id // empty' 2>/dev/null || true)
             if [ -z "$RELEASE_ID" ]; then
               echo "ERROR: 创建码云 release 失败: $RESP"
@@ -286,7 +248,7 @@ jobs:
               echo "FAIL: $NAME ($(( SIZE / 1048576 ))MB) http=$CODE $MSG"
               FAILED="$FAILED $NAME"
             fi
-          done < <(find . -path ./.git -prune -o -type f \( -name "*.exe" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" -o -name "*.tar.xz" -o -name "mimocode-*" -o -name "SHA256SUMS" \) -print | sort)
+          done < <(find . -path ./.git -prune -o -type f \( -name "*.exe" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" -o -name "*.tar.xz" \) -print | sort)
 
           # 3. 回读资产列表核对
           echo "==> 码云 release 当前资产："

@@ -15,7 +15,7 @@ function initLogFile() {
       : path.join(__dirname, '..')
     const logPath = path.join(logDir, 'mimo-debug.log')
     logStream = fs.createWriteStream(logPath, { flags: 'a' })
-    logStream.write(`\n=== MiMo Studio ${new Date().toISOString()} ===\n`)
+    logStream.write(`\n=== 暇客 ${new Date().toISOString()} ===\n`)
     logStream.write(`packaged: ${app.isPackaged}, electron: ${process.versions.electron}, node: ${process.versions.node}\n`)
     logStream.write(`exe: ${app.getPath('exe')}\n`)
     logStream.write(`resourcesPath: ${process.resourcesPath || 'N/A'}\n`)
@@ -44,6 +44,7 @@ const { startMimoServe, stopMimoServe, isMimoServeRunning, getMimoServePort, get
 const { detect: mimoDetect, install: mimoInstall, autoInstallIfNeeded } = require('./services/mimoInstaller.cjs')
 const { readMemory, writeMemory, readSkills, readSkill, writeSkill, deleteSkill, bootstrapDefaultFiles, readAsDataUrl, statFile } = require('./services/files.cjs')
 const secret = require('./services/secret.cjs')
+const opencodeHost = require('./services/opencodeHost.cjs')
 // 注册自定义协议（必须在 app.whenReady 之前）
 protocol.registerSchemesAsPrivileged([
   {
@@ -71,7 +72,7 @@ try {
 process.on('uncaughtException', (err) => {
   debugError('Uncaught exception:', err)
   try {
-    dialog.showErrorBox('程序错误', `MiMo Studio 遇到未处理的错误：\n\n${err.message}\n\n详情见 mimo-debug.log`)
+    dialog.showErrorBox('程序错误', `暇客 遇到未处理的错误：\n\n${err.message}\n\n详情见 mimo-debug.log`)
   } catch {}
 })
 process.on('unhandledRejection', (reason) => {
@@ -159,8 +160,8 @@ function createWindow() {
       buttons: ['确定退出', '取消'],
       defaultId: 0,
       cancelId: 1,
-      title: '退出 MiMo Studio',
-      message: '确定要退出 MiMo Studio 吗？',
+      title: '退出 暇客',
+      message: '确定要退出 暇客 吗？',
       detail: '退出后将关闭所有 Agent 任务和终端会话。',
     })
 
@@ -232,6 +233,7 @@ function setupIPC() {
   })
 
   ipcMain.handle('secret:setApiKey', (event, providerId, plain) => {
+    // key 落加密存储；内核配置（opencode.jsonc）的同步由渲染层 setAuth 驱动
     secret.setApiKey(providerId, plain)
   })
 
@@ -246,6 +248,9 @@ function setupIPC() {
   ipcMain.handle('secret:isEncryptionAvailable', () => {
     return secret.isEncryptionAvailable()
   })
+
+  // === OpenCode v2 引擎（SDK 进程内宿主 + IPC 桥）===
+  opencodeHost.register()
 
   // === 终端（本地 shell — 可用于 mimo serve 离线时）===
   const cp = require('child_process')
@@ -517,7 +522,7 @@ app.whenReady().then(async () => {
     setupAutoUpdater()
   } catch (e) {
     debugError('Fatal startup error:', e)
-    dialog.showErrorBox('启动失败', `MiMo Studio 初始化时遇到错误：\n\n${e.message}\n\n详情见 mimo-debug.log`)
+    dialog.showErrorBox('启动失败', `暇客 初始化时遇到错误：\n\n${e.message}\n\n详情见 mimo-debug.log`)
     app.quit()
     return
   }
@@ -547,7 +552,10 @@ function cleanupAll() {
     } catch {}
   }
 
-  // 4. 关闭数据库
+  // 4. 停止 OpenCode SDK 宿主（进程内，无子进程，同步即可）
+  try { opencodeHost.stopHost() } catch {}
+
+  // 5. 关闭数据库
   try { closeDatabase() } catch {}
 }
 

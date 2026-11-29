@@ -1,7 +1,7 @@
 // chatFlow.ts — sendMessage 的三条路径编排
 // 从 chatStore 抽出，store 只管状态，这里管业务流程
 
-import { mimoClient } from '@/lib/mimoClient'
+import { getEngine } from '@/lib/engine'
 import { directChat, getDefaultProvider } from '@/lib/directChat'
 import { isElectron, getAPI } from '@/lib/ipc'
 import { getApiKey } from '@/lib/secret'
@@ -36,7 +36,7 @@ export interface ChatFlowDeps {
 
 async function sendViaAgent(text: string, attachments: DraftAttachment[], deps: ChatFlowDeps): Promise<boolean> {
   const state = deps.get()
-  if (!selectors.serverConnected(state) || !mimoClient.isConnected) return false
+  if (!selectors.serverConnected(state) || !getEngine().isConnected) return false
 
   let sessionID = state.currentSessionID
 
@@ -45,7 +45,7 @@ async function sendViaAgent(text: string, attachments: DraftAttachment[], deps: 
     // title 优先用文本，否则用第一个附件文件名
     const titleSrc = text.trim() || attachments[0]?.filename || '新会话'
     try {
-      const session = await mimoClient.createSession({
+      const session = await getEngine().createSession({
         title: titleSrc.slice(0, 30) + (titleSrc.length > 30 ? '...' : ''),
       })
       sessionID = session.id
@@ -98,7 +98,7 @@ async function sendViaAgent(text: string, attachments: DraftAttachment[], deps: 
       if (isElectron()) {
         const key = await getApiKey(state.currentProvider)
         if (key) {
-          await mimoClient.setAuth(state.currentProvider, key)
+          await getEngine().setAuth(state.currentProvider, key)
         }
       }
     } catch (err) {
@@ -114,7 +114,7 @@ async function sendViaAgent(text: string, attachments: DraftAttachment[], deps: 
       partsCount: parts.length,
       opts,
     })
-    await mimoClient.sendMessage(sessionID, parts, opts)
+    await getEngine().sendMessage(sessionID, parts, opts)
     return true // 成功
   } catch (err) {
     console.warn('[chatFlow] Server send failed, falling back to directChat:', err)

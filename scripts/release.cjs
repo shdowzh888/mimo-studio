@@ -19,7 +19,7 @@ const cliDir = path.join(__dirname, '..', 'cli')
 
 const GITHUB_RELEASE_BASE = 'https://github.com/XiaomiMiMo/MiMo-Code/releases/latest/download'
 
-console.log(`\n🚀 MiMo Studio Release v${version}\n`)
+console.log(`\n🚀 暇客 Release v${version}\n`)
 
 // 0. 尝试编译 opencode server（嵌入模式，需要 Bun）
 console.log('[0/6] Building opencode server for embedded mode...')

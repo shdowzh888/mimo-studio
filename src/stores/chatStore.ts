@@ -2,7 +2,7 @@
 // 纯状态 + 薄 action 入口，业务逻辑在 chatFlow.ts / sseHandlers.ts
 
 import { create } from 'zustand'
-import { mimoClient } from '@/lib/mimoClient'
+import { getEngine } from '@/lib/engine'
 import { isElectron, getAPI } from '@/lib/ipc'
 import { sendMessageFlow } from './chatFlow'
 import { pushRecentPrompt } from '@/lib/recentPrompts'
@@ -76,7 +76,9 @@ export type ServerState =
 
 // 便捷 selector（组件可以从 serverState 派生，不用记联合键）
 export const selectors = {
-  serverConnected: (s: ChatState) => s.serverState.status !== 'disconnected',
+  // 「已连接」= 服务真正可用（ready）。connecting/initializing/error 都不算：
+  // 否则初始化中会被误判为已连接，Settings 的 CLI 安装入口因此永远不出现。
+  serverConnected: (s: ChatState) => s.serverState.status === 'ready',
   serverReady: (s: ChatState) => s.serverState.status === 'ready',
   isAgentMode: (s: ChatState) => s.serverState.status === 'ready',
   isInitializing: (s: ChatState) => s.serverState.status === 'initializing',
@@ -180,7 +182,7 @@ function pollUntilReady(get: () => ChatState, set: (partial: Partial<ChatState>)
       return
     }
     try {
-      await mimoClient.listSkills()
+      await getEngine().listSkills()
       if (gen !== pollGeneration) return // await 期间有新链启动，本链不得再写状态
       set({ serverState: { status: 'ready', ...baseFromState() } })
       get().loadSessions()
@@ -271,7 +273,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     try {
       const myIds = await getMySessionIds()
       const pinnedIds = await getPinnedSessionIds()
-      const allSessions = await mimoClient.listSessions()
+      const allSessions = await getEngine().listSessions()
       const sessions = allSessions.filter((s) => myIds.has(s.id))
       set({ sessions: sortSessions(sessions, pinnedIds), pinnedSessionIds: pinnedIds })
     } catch (err) {
@@ -281,7 +283,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
 
   loadMessages: async (sessionID: string) => {
     try {
-      const msgs = await mimoClient.getMessages(sessionID)
+      const msgs = await getEngine().getMessages(sessionID)
       set((state) => ({
         messages: { ...state.messages, [sessionID]: msgs },
       }))
@@ -330,7 +332,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
 
     if (!state.currentSessionID) return
     try {
-      await mimoClient.abortSession(state.currentSessionID)
+      await getEngine().abortSession(state.currentSessionID)
     } catch (err) {
       console.error('abortSession error:', err)
     }
@@ -338,7 +340,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
 
   replyPermission: async (sessionID: string, permissionID: string, reply: 'once' | 'always' | 'reject') => {
     try {
-      await mimoClient.replyPermission(sessionID, permissionID, reply)
+      await getEngine().replyPermission(sessionID, permissionID, reply)
       set((state) => {
         const requests = state.permissionRequests[sessionID]?.filter((r) => r.id !== permissionID) || []
         return {
@@ -355,7 +357,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
       await untrackSession(sessionID)
       const nextPinned = get().pinnedSessionIds.filter((id) => id !== sessionID)
       await setPinnedSessionIds(nextPinned)
-      await mimoClient.deleteSession(sessionID)
+      await getEngine().deleteSession(sessionID)
       set((state) => {
         const newSessions = state.sessions.filter((s) => s.id !== sessionID)
         const newMessages = { ...state.messages }
@@ -380,7 +382,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
 
   createSession: async (title?: string) => {
     try {
-      const session = await mimoClient.createSession({ title })
+      const session = await getEngine().createSession({ title })
       await trackSession(session.id)
       set((state) => ({
         sessions: sortSessions([session, ...state.sessions], state.pinnedSessionIds),
@@ -395,7 +397,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
 
   renameSession: async (sessionID: string, title: string) => {
     try {
-      const updated = await mimoClient.updateSession(sessionID, { title })
+      const updated = await getEngine().updateSession(sessionID, { title })
       set((state) => ({
         sessions: sortSessions(
           state.sessions.map((s) => (s.id === sessionID ? { ...s, ...updated, title } : s)),
@@ -488,7 +490,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     // 注册所有事件 handler
     for (const [eventType, handler] of Object.entries(SSE_HANDLER_MAP)) {
       handlers.push(
-        mimoClient.on(eventType, (payload) => {
+        getEngine().on(eventType, (payload) => {
           // delta 事件走专用队列（高频，需合并），合并后一次 set
           if (eventType === 'message.part.delta') {
             const { sessionID, messageID, partID, field, delta } = payload.properties as any
@@ -532,7 +534,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
 
     // server.connected — 标记连接已建立，轮询直到初始化完成
     handlers.push(
-      mimoClient.on('server.connected', () => {
+      getEngine().on('server.connected', () => {
         pollUntilReady(get, set)
       }),
     )
@@ -543,6 +545,8 @@ export const useChatStore = create<ChatState>()((set, get) => ({
   },
 
   retryInit: () => {
-    pollUntilReady(get, set)
+    // 重试要走完整连接流程（重新探测 + startServer）：轮询只对已建立连接的客户端有意义，
+    // 服务都没起来的场景下 pollUntilReady 只会空转 30 秒再报超时。
+    import('@/lib/api').then(({ connectToServer }) => connectToServer()).catch(() => {})
   },
 }))

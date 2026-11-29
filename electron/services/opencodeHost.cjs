@@ -75,6 +75,25 @@ function setManagedProviders(list) {
   } catch {}
 }
 
+// 记录本应用写入的自定义模型条目（per-provider id 集合），用于摘除已删除的旧条目
+function getCustomModels() {
+  try {
+    const { getDb } = require('./database.cjs')
+    const row = getDb().prepare('SELECT value FROM settings WHERE key = ?').get('appCustomModels')
+    const map = row ? JSON.parse(row.value) : {}
+    return (map && typeof map === 'object') ? map : {}
+  } catch { return {} }
+}
+
+function markCustomModels(pid, ids) {
+  try {
+    const map = getCustomModels()
+    map[pid] = ids
+    const { getDb } = require('./database.cjs')
+    getDb().prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run('appCustomModels', JSON.stringify(map))
+  } catch {}
+}
+
 function syncOpenCodeConfig(keys, params, modelsByProvider) {
   try {
     const configPath = opencodeConfigPath()
@@ -114,8 +133,8 @@ function syncOpenCodeConfig(keys, params, modelsByProvider) {
       cfg.provider[id].options.apiKey = key
     }
 
-    // 参数面板：per-provider baseURL 覆盖 + 全部已知模型的 options 默认值
-    // （温度/最大输出为空时从配置摘除，面板是该字段的唯一写入方）
+    // 参数面板：per-provider baseURL 覆盖 + 全部已知模型的 options/limit 默认值 + 自定义模型条目
+    // （温度/最大输出/topP 为空时从配置摘除，面板是该字段的唯一写入方）
     if (params && typeof params === 'object') {
       for (const [pid, p] of Object.entries(params)) {
         if (!p || typeof p !== 'object') continue
@@ -127,6 +146,23 @@ function syncOpenCodeConfig(keys, params, modelsByProvider) {
         if (typeof p.baseURL === 'string' && p.baseURL.trim()) def.options.baseURL = p.baseURL.trim()
         else if (p.baseURL !== undefined) delete def.options.baseURL
         if (typeof def.models !== 'object' || def.models === null) def.models = {}
+
+        // 自定义模型条目（内核目录里没有的新模型）：写入 { name }，并摘除已删除的旧条目
+        const customList = Array.isArray(p.customModels) ? p.customModels.filter(c => c && typeof c.id === 'string' && c.id.trim()) : []
+        const prevCustom = getCustomModels()[pid] ?? []
+        for (const mid of prevCustom) {
+          if (customList.some(c => c.id === mid)) continue
+          if (typeof def.models[mid] === 'object' && def.models[mid] !== null) delete def.models[mid]
+        }
+        for (const cm of customList) {
+          const mid = cm.id.trim()
+          const entry = typeof def.models[mid] === 'object' && def.models[mid] !== null ? def.models[mid] : {}
+          if (cm.name && cm.name.trim() && cm.name.trim() !== mid) entry.name = cm.name.trim()
+          else delete entry.name
+          def.models[mid] = entry
+        }
+        markCustomModels(pid, customList.map(c => c.id.trim()))
+
         const ids = Array.isArray(modelsByProvider && modelsByProvider[pid]) ? modelsByProvider[pid] : []
         for (const mid of ids) {
           if (typeof mid !== 'string' || !mid) continue
@@ -136,7 +172,16 @@ function syncOpenCodeConfig(keys, params, modelsByProvider) {
           else delete opts.temperature
           if (typeof p.maxTokens === 'number') opts.maxTokens = p.maxTokens
           else delete opts.maxTokens
+          if (typeof p.topP === 'number') opts.topP = p.topP
+          else delete opts.topP
           entry.options = opts
+          // limit 模型元数据：context/output 必须成对（schema 要求），缺一不写
+          const lc = Number(p.limit?.context), lo = Number(p.limit?.output)
+          if (Number.isFinite(lc) && Number.isFinite(lo) && lc > 0 && lo > 0) {
+            entry.limit = { context: lc, output: lo }
+          } else if (p.limit !== undefined) {
+            delete entry.limit
+          }
           def.models[mid] = entry
         }
       }

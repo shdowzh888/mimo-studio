@@ -215,9 +215,11 @@ export class OpencodeV2Engine implements EngineClient {
 
   async getMessages(sessionID: string, _opts?: { limit?: number; before?: string }): Promise<MessageWithParts[]> {
     const msgs = await this.api().sessionMessages(sessionID)
-    return (Array.isArray(msgs) ? msgs : [])
-      .map((m: any) => this.mapV2Message(m, sessionID))
-      .filter(Boolean) as MessageWithParts[]
+    // 内核列表按新→旧返回，UI 需要旧→新渲染
+    const list = (Array.isArray(msgs) ? msgs : [])
+      .slice()
+      .sort((a: any, b: any) => (a.time?.created ?? 0) - (b.time?.created ?? 0))
+    return list.map((m: any) => this.mapV2Message(m, sessionID)).filter(Boolean) as MessageWithParts[]
   }
 
   // 内嵌宿主的事件流不投递 message 事件（实测 2.4.2：系统事件正常、message 全缺）——
@@ -230,7 +232,10 @@ export class OpencodeV2Engine implements EngineClient {
       await new Promise(r => setTimeout(r, 1500))
       try {
         const msgs = await this.api().sessionMessages(sessionID)
-        const list = Array.isArray(msgs) ? msgs : []
+        // 内核列表按新→旧返回，必须按时间正序派发，否则 store 顺序颠倒（聊天顺序反转）
+        const list = (Array.isArray(msgs) ? msgs : [])
+          .slice()
+          .sort((a: any, b: any) => (a.time?.created ?? 0) - (b.time?.created ?? 0))
         const mapped = list.map((m: any) => this.mapV2Message(m, sessionID)).filter(Boolean) as MessageWithParts[]
         for (const mm of mapped) {
           // SSEEventPayload 的字面量联合没收录 session.idle，运行时 handler 已注册 —— 此处按 any 派发

@@ -2,11 +2,23 @@
 //
 // 内核侧落点（OpenCode v2 config schema）：
 // - baseURL → provider.{id}.options.baseURL
-// - temperature / maxTokens → provider.{id}.models.{modelId}.options.*（自由对象，透传 AI SDK）
+// - temperature / maxTokens / topP → provider.{id}.models.{modelId}.options.*（自由对象，透传 AI SDK）
+// - limit → provider.{id}.models.{modelId}.limit（模型元数据，context/output 必须成对）
+// - customModels → provider.{id}.models.{modelId} = { name }（用户手填的模型条目）
 // 参数对该 Provider 的全部已知模型生效；清除参数会从配置里摘除对应字段。
 
 import { isElectron, getAPI } from './ipc'
 import { getEngine } from './engine'
+
+export interface CustomModel {
+  id: string
+  name?: string
+}
+
+export interface ModelLimit {
+  context?: number
+  output?: number
+}
 
 export interface ProviderParams {
   /** 覆盖该 Provider 的 API 端点（留空用模板默认） */
@@ -15,6 +27,12 @@ export interface ProviderParams {
   temperature?: number
   /** 单次回复最大输出 tokens */
   maxTokens?: number
+  /** 核采样 0–1；不下发则用模型默认 */
+  topP?: number
+  /** 模型上下文/输出上限（元数据，写入 limit） */
+  limit?: ModelLimit
+  /** 手工添加的模型条目（内核目录里没有的新模型） */
+  customModels?: CustomModel[]
 }
 
 export type ModelParamsMap = Record<string, ProviderParams>

@@ -232,7 +232,7 @@ function ProvidersTab() {
     }
   }
 
-  // 汇总所有已知模型 ID（内核目录 + 模板 + 动态拉取）—— 参数按模型条目写入内核配置
+  // 汇总所有已知模型 ID（内核目录 + 模板 + 动态拉取 + 自定义）—— 参数按模型条目写入内核配置
   const collectModelsByProvider = (): Record<string, string[]> => {
     const map: Record<string, string[]> = {}
     const add = (id: string, ids: string[]) => {
@@ -242,6 +242,7 @@ function ProvidersTab() {
     for (const tpl of PROVIDER_TEMPLATES) add(tpl.id, tpl.models.map(m => m.id))
     for (const [pid, models] of Object.entries(dynamicModels)) add(pid, models.map(m => m.id))
     for (const [pid, ids] of Object.entries(kernelModels)) add(pid, ids)
+    for (const [pid, pp] of Object.entries(paramsMap)) add(pid, (pp.customModels ?? []).map(m => m.id))
     return map
   }
 
@@ -357,6 +358,16 @@ function ParamsEditor({ params, onParams }: {
   const [baseURL, setBaseURL] = useState(params.baseURL || '')
   const [maxTokens, setMaxTokens] = useState(params.maxTokens ? String(params.maxTokens) : '')
   const [temp, setTemp] = useState<number | undefined>(params.temperature)
+  const [topP, setTopP] = useState<number | undefined>(params.topP)
+  const [limitContext, setLimitContext] = useState(params.limit?.context ? String(params.limit.context) : '')
+  const [limitOutput, setLimitOutput] = useState(params.limit?.output ? String(params.limit.output) : '')
+  const [models, setModels] = useState<{ id: string; name?: string }[]>(params.customModels ?? [])
+
+  const saveLimit = (ctx: string, out: string) => {
+    const lc = parseInt(ctx, 10), lo = parseInt(out, 10)
+    const ok = Number.isFinite(lc) && Number.isFinite(lo) && lc > 0 && lo > 0
+    onParams({ limit: ok ? { context: lc, output: lo } : undefined })
+  }
 
   return (
     <div className="pt-1">
@@ -365,7 +376,7 @@ function ParamsEditor({ params, onParams }: {
         className="flex items-center gap-1 text-2xs text-mc-text-muted hover:text-mc-text transition-colors"
       >
         <ChevronDown size={10} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
-        高级参数（Endpoint / 温度 / 最大输出）
+        高级配置（Endpoint / 模型 / 参数）
       </button>
       {open && (
         <div className="mt-2 space-y-2">
@@ -401,6 +412,26 @@ function ParamsEditor({ params, onParams }: {
             )}
           </div>
           <div className="flex items-center gap-2">
+            <span className="text-2xs text-mc-text-muted w-14 shrink-0">topP</span>
+            <input
+              type="range" min={0} max={1} step={0.05}
+              value={topP ?? 0.95}
+              onChange={(e) => setTopP(parseFloat(e.target.value))}
+              onPointerUp={() => onParams({ topP: topP })}
+              onKeyUp={() => onParams({ topP: topP })}
+              className="flex-1 accent-mc-brand"
+            />
+            <span className="text-2xs text-mc-text w-9 text-right font-mono">{topP ?? '默认'}</span>
+            {topP !== undefined && (
+              <button
+                onClick={() => { setTopP(undefined); onParams({ topP: undefined }) }}
+                className="text-2xs text-mc-text-muted hover:text-mc-text shrink-0"
+              >
+                重置
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
             <span className="text-2xs text-mc-text-muted w-14 shrink-0">最大输出</span>
             <input
               type="number" min={128} step={128}
@@ -415,6 +446,85 @@ function ParamsEditor({ params, onParams }: {
             />
             <span className="text-2xs text-mc-text-muted">tokens</span>
           </div>
+          <div className="flex items-center gap-2">
+            <span className="text-2xs text-mc-text-muted w-14 shrink-0">上下文</span>
+            <input
+              type="number" min={1024} step={1024}
+              value={limitContext}
+              onChange={(e) => setLimitContext(e.target.value)}
+              onBlur={(e) => { saveLimit(e.target.value, limitOutput); }}
+              placeholder="模型默认"
+              className="w-28 bg-mc-bg border border-mc-border rounded-md px-2.5 py-1 text-2xs text-mc-text focus:outline-none focus:border-mc-brand"
+            />
+            <span className="text-2xs text-mc-text-muted">tokens（与输出成对生效）</span>
+          </div>
+          <input
+            type="number" min={128} step={128}
+            value={limitOutput}
+            onChange={(e) => setLimitOutput(e.target.value)}
+            onBlur={(e) => { saveLimit(limitContext, e.target.value); }}
+            placeholder="输出上限（留空用模型默认）"
+            className="w-full bg-mc-bg border border-mc-border rounded-md px-2.5 py-1 text-2xs text-mc-text focus:outline-none focus:border-mc-brand"
+          />
+
+          {/* 自定义模型：内核目录里没有的新模型，手工添加 id + 显示名 */}
+          <div className="pt-1 border-t border-mc-border-subtle">
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-2xs text-mc-text-secondary font-medium">自定义模型</span>
+              <button
+                onClick={() => { const next = [...models, { id: '', name: '' }]; setModels(next); onParams({ customModels: next.filter(m => m.id.trim()) }) }}
+                className="text-2xs text-mc-brand hover:underline"
+              >
+                + 添加模型
+              </button>
+            </div>
+            {(params.customModels ?? []).length === 0 && models.length === 0 && (
+              <p className="text-2xs text-mc-text-muted mt-1">内核目录里没有的模型（如刚发布的版本）可在此手工登记</p>
+            )}
+            {models.map((m, idx) => (
+              <div key={idx} className="flex items-center gap-1.5 mt-1.5">
+                <input
+                  type="text"
+                  value={m.id}
+                  onChange={(e) => {
+                    const next = models.map((x, i) => i === idx ? { ...x, id: e.target.value } : x)
+                    setModels(next)
+                  }}
+                  onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+                  onBlur={() => {
+                    const trimmed = models.map(x => ({ ...x, id: x.id.trim() })).filter(x => x.id)
+                    setModels(trimmed)
+                    onParams({ customModels: trimmed })
+                  }}
+                  placeholder="模型 ID（如 deepseek-v4.2）"
+                  className="flex-1 min-w-0 bg-mc-bg border border-mc-border rounded-md px-2 py-1 text-2xs text-mc-text focus:outline-none focus:border-mc-brand font-mono"
+                />
+                <input
+                  type="text"
+                  value={m.name || ''}
+                  onChange={(e) => {
+                    const next = models.map((x, i) => i === idx ? { ...x, name: e.target.value } : x)
+                    setModels(next)
+                  }}
+                  onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+                  onBlur={() => onParams({ customModels: models.filter(x => x.id.trim()) })}
+                  placeholder="显示名（可选）"
+                  className="flex-1 min-w-0 bg-mc-bg border border-mc-border rounded-md px-2 py-1 text-2xs text-mc-text focus:outline-none focus:border-mc-brand"
+                />
+                <button
+                  onClick={() => {
+                    const next = models.filter((_, i) => i !== idx).filter(x => x.id.trim())
+                    setModels(next)
+                    onParams({ customModels: next })
+                  }}
+                  className="text-2xs text-mc-error hover:underline shrink-0 px-1"
+                >
+                  删
+                </button>
+              </div>
+            ))}
+          </div>
+
           <p className="text-2xs text-mc-text-muted">写入内核配置并对该 Provider 全部模型生效，保存后内核自动重连</p>
         </div>
       )}

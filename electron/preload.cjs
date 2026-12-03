@@ -18,6 +18,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     permissionReply: (args) => ipcRenderer.invoke('engine:permission:reply', args),
     setAuth: (providerID, apiKey) => ipcRenderer.invoke('engine:setAuth', providerID, apiKey),
     syncConfig: (payload) => ipcRenderer.invoke('engine:sync-config', payload),
+    mcpList: () => ipcRenderer.invoke('engine:mcp:list'),
+    mcpSave: (server) => ipcRenderer.invoke('engine:mcp:save', server),
+    mcpRemove: (name) => ipcRenderer.invoke('engine:mcp:remove', name),
     onEvent: (callback) => {
       const handler = (_event, payload) => callback(payload)
       ipcRenderer.on('engine:event', handler)

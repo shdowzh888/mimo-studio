@@ -198,7 +198,7 @@ export default function SkillsView() {
             <EmptyHint
               icon={Sparkles}
               title="暂无技能"
-              description={serverConnected ? '技能将自动从 compose/用户目录/项目目录发现' : '请确保 mimo serve 已启动'}
+              description={serverConnected ? '技能将自动从 compose/用户目录/项目目录发现' : '内核未就绪，仅显示本地技能目录'}
             />
           ) : (
             <div className="space-y-0.5">

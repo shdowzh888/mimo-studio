@@ -531,3 +531,29 @@ export interface DraftAttachment {
   dataUrl?: string // 图片：主进程读出的 'data:image/...;base64,...'；剪贴板截图同样走这里
   sizeBytes: number // 边界检查用
 }
+
+// ============================================================
+// MCP 服务器（opencode.jsonc 的 mcp 字段）
+// 内核认两种形状：legacy 扁平 mcp.<name>（enabled）与 native mcp.servers.<name>（disabled）
+// 渲染层只拿到展示所需字段；headers / environment 的值留在主进程
+// ============================================================
+
+export interface McpServerConfig {
+  name: string
+  type: 'local' | 'remote'
+  command?: string[]
+  url?: string
+  enabled: boolean
+  hasEnvironment: boolean
+  hasHeaders: boolean
+}
+
+export interface McpServerInput {
+  name: string
+  type?: 'local' | 'remote'
+  /** 本地服务器命令行，按 shell 习惯切分（含引号参数） */
+  command?: string
+  url?: string
+  enabled?: boolean
+}
+

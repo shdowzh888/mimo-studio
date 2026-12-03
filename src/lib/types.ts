@@ -57,15 +57,4 @@ export type {
 
 // 重新导出常用类型别名
 export type Skill = import('./mimoTypes').SkillInfo
-export type McpServer = {
-  id: string
-  name: string
-  type: 'stdio' | 'http'
-  command?: string
-  args?: string[]
-  url?: string
-  env?: Record<string, string>
-  enabled: boolean
-  status: 'running' | 'stopped' | 'error'
-}
 export type SkillCategory = 'workflow' | 'coding' | 'analysis' | 'writing'

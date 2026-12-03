@@ -44,6 +44,7 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    // electron/ 下的主进程纯逻辑模块（.cjs）也纳入测试范围
+    include: ['src/**/*.test.ts', 'electron/**/*.test.cjs'],
   },
 })

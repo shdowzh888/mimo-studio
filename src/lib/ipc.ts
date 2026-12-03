@@ -1,7 +1,7 @@
 // 类型安全的 Electron IPC 客户端
 // 精简版：只保留原生能力和设置；聊天流量经 engine 桥接到主进程的 opencode-v2 宿主
 
-import type { SkillInfo } from './mimoTypes'
+import type { SkillInfo, McpServerConfig, McpServerInput } from './mimoTypes'
 
 export interface ElectronAPI {
   // === 本地设置 ===
@@ -44,6 +44,18 @@ export interface ElectronAPI {
       params: Record<string, { baseURL?: string; temperature?: number; maxTokens?: number }>
       modelsByProvider?: Record<string, string[]>
     }) => Promise<{ ok: boolean }>
+    // MCP 服务器：读写 opencode.jsonc 的 mcp 字段（主进程内保留 headers / environment，不下发）
+    mcpList: () => Promise<{
+      ok: boolean
+      path?: string
+      exists?: boolean
+      shape?: 'legacy' | 'native'
+      parseErrors?: number
+      servers?: McpServerConfig[]
+      error?: string
+    }>
+    mcpSave: (server: McpServerInput) => Promise<{ ok: boolean; changed?: boolean; restarted?: boolean; error?: string }>
+    mcpRemove: (name: string) => Promise<{ ok: boolean; changed?: boolean; restarted?: boolean; error?: string }>
     onEvent: (callback: (payload: { type: string; properties?: Record<string, unknown> }) => void) => () => void
   }
 

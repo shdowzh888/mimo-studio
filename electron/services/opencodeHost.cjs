@@ -11,7 +11,7 @@
 const { ipcMain, BrowserWindow, app } = require('electron')
 const fs = require('fs')
 const path = require('path')
-const os = require('os')
+const mcpConfig = require('./mcpConfig.cjs')
 
 // === 状态 ===
 let host = null              // OpenCode SDK 实例
@@ -53,7 +53,7 @@ const OPENCODE_BASE_URLS = {
 }
 
 function opencodeConfigPath() {
-  return path.join(os.homedir(), '.config', 'opencode', 'opencode.jsonc')
+  return mcpConfig.opencodeConfigPath()
 }
 
 // 记录本应用写入过 apiKey 的 provider 名单（settings 表）。
@@ -532,6 +532,52 @@ function register() {
     return { ok: true }
   })
 
+  // === MCP 服务器（opencode.jsonc 的 mcp 字段）===
+  // 读写走 mcpConfig（保留用户手写注释）；配置真变了才重启宿主，让内核重新加载 MCP
+  ipcMain.handle('engine:mcp:list', async () => {
+    try {
+      return Object.assign({ ok: true }, mcpConfig.readSnapshot())
+    } catch (e) {
+      debugError('[engine] mcp list failed:', e.message)
+      return { ok: false, error: e.message }
+    }
+  })
+
+  ipcMain.handle('engine:mcp:save', async (_e, input) => {
+    try {
+      const hadHost = !!host
+      const r = mcpConfig.saveServer(input || {})
+      if (!r.ok) return r
+      let restarted = false
+      if (r.changed && hadHost) {
+        await stopHost()
+        await ensureHost()
+        restarted = true
+      }
+      return { ok: true, changed: !!r.changed, restarted }
+    } catch (e) {
+      debugError('[engine] mcp save failed:', e.message)
+      return { ok: false, error: e.message }
+    }
+  })
+
+  ipcMain.handle('engine:mcp:remove', async (_e, name) => {
+    try {
+      const hadHost = !!host
+      const r = mcpConfig.removeServer(name)
+      if (!r.ok) return r
+      let restarted = false
+      if (r.changed && hadHost) {
+        await stopHost()
+        await ensureHost()
+        restarted = true
+      }
+      return { ok: true, changed: !!r.changed, restarted }
+    } catch (e) {
+      debugError('[engine] mcp remove failed:', e.message)
+      return { ok: false, error: e.message }
+    }
+  })
   ipcMain.handle('engine:setAuth', async (_e, providerID, apiKey) => {
     // 借 secret 的解密存量合并（含本次传入的），写入 opencode v2 配置并重建宿主
     let keys = {}

@@ -9,8 +9,6 @@ import {
   Plug,
   Settings,
   Plus,
-  LayoutDashboard,
-  Activity,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react'
@@ -24,11 +22,6 @@ const MAIN_NAV: { id: ViewId; icon: typeof MessageSquare; label: string }[] = [
   { id: 'memory', icon: Brain, label: '记忆' },
   { id: 'skills', icon: Sparkles, label: '技能' },
   { id: 'mcp', icon: Plug, label: 'MCP' },
-]
-
-const CONTROL_NAV: { id: ViewId | 'overview' | 'activity'; icon: typeof MessageSquare; label: string; disabled?: boolean }[] = [
-  { id: 'overview', icon: LayoutDashboard, label: '概览' },
-  { id: 'activity', icon: Activity, label: '活动', disabled: true },
 ]
 
 export default function Sidebar() {
@@ -110,22 +103,6 @@ export default function Sidebar() {
             {/* 控制 */}
             <div className="space-y-0.5">
               <div className="px-2.5 py-1 text-2xs text-mc-text-muted">控制</div>
-              {CONTROL_NAV.map((item) => (
-                <SidebarItem
-                  key={item.id}
-                  icon={item.icon}
-                  label={item.label}
-                  active={currentView === item.id}
-                  disabled={item.disabled}
-                  onClick={() => {
-                    if (item.id === 'overview') {
-                      setCurrentView('settings')
-                    } else if (!item.disabled) {
-                      setCurrentView(item.id as ViewId)
-                    }
-                  }}
-                />
-              ))}
               {MAIN_NAV.map((item) => (
                 <SidebarItem
                   key={item.id}

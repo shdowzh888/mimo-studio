@@ -2,7 +2,9 @@
 
 > 命名沿革：产品名 MiMo Studio → **暇客（Xiake）**（v1.6.0 后）；`mimo-app://` 协议、`~/.mimocode` 数据目录、npm 包名 `mimo-studio` 均保持不变。下文历史章节中的 MiMo Studio 为当时名称，按上下文理解。
 >
-> **架构时效**：第 1–11 章描述的是 mimocode（mimo serve）时代的架构；v1.7 起已收敛为 opencode-v2 单内核（主进程 SDK 宿主 + IPC 桥）。当前架构以 [AGENTS.md](AGENTS.md) 为准，本文件其余部分保留作历史参考。
+> **架构时效**：第 1–9 章描述的是 mimocode（mimo serve）时代的架构；v1.7 起已收敛为 opencode-v2 单内核（主进程 SDK 宿主 + IPC 桥），第 1–9 章保留作历史参考。
+>
+> **校正记录（2026-12-04）**：第 10 章操作手册（安装包名、首次启动、终端下线、模型选择、MCP 读写 `opencode.jsonc`）与第 11 章开发指南（调试、技术债务）已按单内核现状校正；文末追加「未发版（main）」改动记录。当前架构以 [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) 为准。
 
 ## 目录
 1. [项目概述](#1-项目概述)
@@ -981,47 +983,49 @@ Gitee CI（`.gitee-ci.yml`）配置已就绪，但需在 Gitee 项目手动开�
 ### 10.1 安装与启动
 
 **Windows — NSIS 安装包**
-下载 `MiMo-Studio-Setup-<version>-win-x64.exe`，双击安装到 Program Files（支持自定义目录）。
+下载 `Xiake-Setup-<version>-win-x64.exe`，双击安装到 Program Files（支持自定义目录）。
 
 **Linux — tar.xz**
-下载 `MiMo-Studio-<version>-linux-x64.tar.xz`，解压即用：
+下载 `Xiake-<version>-linux-x64.tar.xz`，解压即用：
 ```bash
-tar xf MiMo-Studio-<version>-linux-x64.tar.xz
+tar xf Xiake-<version>-linux-x64.tar.xz
 ./mimo-studio
 ```
 
 **Linux — deb**
-下载 `MiMo-Studio-<version>-linux-amd64.deb`：
+下载 `Xiake-<version>-linux-amd64.deb`：
 ```bash
-sudo dpkg -i MiMo-Studio-<version>-linux-amd64.deb
+sudo dpkg -i Xiake-<version>-linux-amd64.deb
 ```
 
-**macOS — tar.xz**（推荐，码云可下载）
+**macOS — tar.xz**（GitHub Releases 下载）
 下载对应架构的 tar.xz：
-- Apple Silicon (M1/M2/M3/M4)：`MiMo-Studio-<version>-mac-arm64.tar.xz`
-- Intel：`MiMo-Studio-<version>-mac-x64.tar.xz`
+- Apple Silicon (M1/M2/M3/M4)：`Xiake-<version>-mac-arm64.tar.xz`
+- Intel：`Xiake-<version>-mac-x64.tar.xz`
 
 ```bash
-tar xf MiMo-Studio-<version>-mac-arm64.tar.xz
-open MiMo\ Studio.app
+tar xf Xiake-<version>-mac-arm64.tar.xz
+open 暇客.app
 ```
 
-**macOS — DMG**（GitHub Releases 下载，码云因 >100MB 不提供）
-下载对应架构的 DMG，双击打开 → 将 MiMo Studio 拖入 Applications 文件夹。
+**macOS — DMG**（GitHub Releases 下载）
+下载对应架构的 DMG，双击打开 → 将「暇客」拖入 Applications 文件夹。
 
 > **macOS 用户**：首次打开可能会提示"无法验证开发者"，请在系统设置 → 隐私与安全性中点击"仍要打开"。
+>
+> **码云没有安装包**：v1.7.1 起全部制品都超过码云单文件 100MB 限制，码云 release 只保留源码归档；安装包与历史版本请到 GitHub Releases（`shdowzh888/mimo-studio`）下载。
 
 **首次启动**
-1. 显示欢迎引导 → 点击"开始使用"
-2. 自动检测/安装 MiMo CLI（无内置二进制，从本项目码云 release 下载 → GitHub 上游 → npm 回退）
-3. MiMo Serve 初始化期间显示蓝色"正在初始化"横幅
-4. 初始化完成后自动切换为绿色"Agent 模式"
+1. 显示欢迎引导 → 点击「开始使用」
+2. 内核（OpenCode v2 进程内 SDK 宿主）自动就绪，不需要下载或安装任何 CLI 二进制
+3. 宿主创建期间显示「正在初始化」横幅
+4. 初始化完成后切换为「Agent 模式」
 
-> **已安装 CLI 的用户**：如果 `~/.mimocode/bin/mimo` 已存在且版本有效，自动跳过安装，不会覆盖降级。
+> **不需要 MiMo CLI**：v1.7 起启动不再检测 / 安装 MiMo CLI，`~/.mimocode/bin/mimo` 是否存在都不影响使用。
 
 **退出程序**
 - 点击 ✕ 按钮弹出确认对话框，防止误关
-- 确认退出后自动终止所有 Agent 和终端进程
+- 确认退出后 `cleanupAll()` 停掉 OpenCode 宿主并关闭数据库（单内核无终端子进程需要清理）
 
 ### 10.2 基本使用
 
@@ -1039,10 +1043,10 @@ open MiMo\ Studio.app
 
 **选择模型**
 - 输入框底部工具栏的模型选择器（`ModelPicker`）：
-  - 在线时所有模型统一经 MiMo Code，享受完整 Agent 能力
-  - 离线时仅显示已配置 API Key 的外部模型（纯文本模式）
-  - 下拉底部"管理 Provider 配置"→ 跳转到设置页
-- 设置 → Provider 中可随时安装 MiMo CLI
+  - 宿主在线时所有模型统一经 OpenCode v2 内核，享受完整 Agent 能力
+  - 宿主不可用时仅显示已配置 API Key 的外部模型（纯文本降级）
+  - 下拉底部「管理 Provider 配置」→ 跳转到设置页
+- 设置 → Provider 里填 Key 即可，不需要安装任何 CLI
 
 ### 10.3 配置外部 AI Provider
 
@@ -1063,17 +1067,14 @@ open MiMo\ Studio.app
 | 智谱 GLM | https://open.bigmodel.cn/ |
 | 硅基流动 | https://siliconflow.cn/ |
 
-### 10.4 使用终端
+### 10.4 终端（已下线）
 
-1. 点击左侧"终端"图标
-2. **mimo serve 在线时**：通过 PTY WebSocket 连接到 mimo serve 的终端
-3. **离线时**：使用本地 cmd.exe
-4. 终端会自动包含 `~/.mimocode/bin` 和 `%APPDATA%/npm` 在 PATH 中，确保 `mimo` 命令可用
+v1.7 起单内核 opencode-v2 未接入 PTY：终端视图（`src/views/TerminalView/`）、xterm 三件套依赖与 `terminal:*` IPC 已全部删除，导航中不再有「终端」入口。需要执行命令时让 Agent 用 Bash 工具。
 
 ### 10.5 管理技能
 
 1. 点击左侧"技能"图标
-2. **可用技能**：显示所有已发现的技能（mimo serve 在线时自动从 compose + 用户目录 + 项目目录发现）
+2. **可用技能**：显示所有已发现的技能（由 OpenCode v2 内核列出，含内置与用户目录技能）
 3. **技能商店**：
    - 魔搭社区专区（modelscope.cn/skills）：点击打开官网浏览
    - 下载技能：点击"下载"按钮 → 输入 SKILL.md 的 URL → 自动安装
@@ -1089,10 +1090,11 @@ open MiMo\ Studio.app
 
 ### 10.7 MCP 服务器
 
-1. 点击左侧"MCP"图标
-2. 添加 MCP 服务器（stdio 或 HTTP）
-3. 启用/禁用服务器
-4. MCP 扩展 Agent 的工具能力
+1. 点击左侧「MCP」图标，页面直接读写内核真正加载的 `~/.config/opencode/opencode.jsonc` 的 `mcp` 字段
+2. 添加服务器：填名称 + 类型（本地命令 / 远程 URL）；停用 / 启用点右侧按钮；删除需两步（先点垃圾桶，再点「确认删除」）
+3. 保存或删除后会自动重启内核宿主让改动生效，toast 提示「内核已重启生效」；配置无实际变化时不重启
+4. `headers` / `environment` 等密钥字段只在主进程内读写，页面只显示「含请求头 / 含环境变量」标记；改这些值请直接编辑配置文件
+5. 写入用 jsonc-parser 保留文件里的手写注释，沿用文件既有形状（扁平 `mcp.<name>.enabled` 或 `mcp.servers.<name>` + `disabled`），不做迁移
 
 ### 10.8 自定义外观
 
@@ -1139,14 +1141,9 @@ npm run electron:build
 
 ### 11.3 调试
 
-**查看 mimo serve 日志：**
-```bash
-# mimo serve 输出打印到 stdout
-# 在 main.cjs 中可取消 stdio: 'pipe' 的注释改为 'inherit' 查看
-```
+**主进程日志：** `mimo-debug.log` 写在 exe 同目录（开发时在项目根目录），打包后看不到控制台，靠它排查；关键路径用 `debugLog` / `debugError`，别用裸 `console.log`。
 
-**查看 SSE 事件：**
-在 `mimoClient.ts` 的 `dispatchEvent` 中添加 `console.log`
+**内核事件：** 主进程 `electron/services/opencodeHost.cjs` 订阅 SDK 事件流、翻译后经 `engine:event` 推给渲染层，`src/stores/sseHandlers.ts` 分发。要看原始事件，在 `opencodeHost.cjs` 的事件泵里加 `debugLog`。
 
 **查看 chatStore 状态：**
 ```typescript
@@ -1163,13 +1160,15 @@ window.__ZUSTAND__ = useChatStore.getState()
 - 文件命名：Component PascalCase / module camelCase
 - 类型优先从 `mimoTypes.ts` 导入，`types.ts` 仅重导出 + 本地类型
 
-### 11.5 技术债务（截至 v1.5.0）
+### 11.5 技术债务（截至 2026-12-04）
 
 - **遗留依赖**：`react-virtuoso`（V7 移除虚拟滚动后 src 零引用）、`react-router-dom`（从未使用）仍在 package.json 依赖里，待清理
-- **lint warning 99 条**（多为 `any` + exhaustive-deps）：按"宽松模式、逐步收紧"策略处理（eslint.config.js 注释），warning 清零另开议题
-- **无 e2e/集成测试**：打包后行为（协议加载、SSE、更新器）依赖文档中的手动验证清单
-- **正文同步滞后**：本文件 1–11 节曾长期滞后于 changelog（2026-08-13 已同步一轮），changelog 仍是权威信息源
-- **安全取舍**：`webSecurity:false`（上游 CORS 白名单所迫）与 serve 空密码（SSE 端点契约）为已知低风险取舍，评估见 v1.3.1 记录
+- **lint warning 95 条**（多为 `any` + react-hooks 规则）：按「宽松模式、逐步收紧」策略处理（eslint.config.js 注释），warning 清零另开议题
+- **无 e2e/集成测试**：打包后行为（协议加载、事件流、更新器）依赖手动验证；`chatStore.test.ts` 未 mock `@/lib/engine`，agent 路径零覆盖
+- **正文同步滞后**：第 1–9 章仍是 mimocode 时代架构存档（文首已标注），改动信息以 changelog 为准
+- **孤儿数据（已收口）**：本地 DB 的 `settings.mcpServers` 键是 MCP 视图改读 `opencode.jsonc` 后的残留；已加 migration 3 → 4 在启动时删除该键（本机实测该键不存在，删 0 行）
+- **脚本残留**：`scripts/release.cjs` 的 MiMo CLI 下载步骤已删除，第 0 步改为 `build-sdk-bundle.cjs`；源码里的 mimo serve 注释已按单内核现状改写。仍留 `scripts/build-opencode.cjs`（v1.7 前的旧链路，`npm run opencode:build` 会清空 `opencode-dist/` 并删掉宿主需要的 `sdk.mjs`，慎用）；`build-sdk-bundle.cjs` 里关于 Electron 版本号的注释未复核
+- **安全取舍**：`webSecurity:false`（自定义协议所需）为已知低风险取舍，评估见 v1.3.1 记录
 
 ### 11.6 发布与退出行为约定（2026-11-26 定稿）
 
@@ -1177,7 +1176,7 @@ window.__ZUSTAND__ = useChatStore.getState()
 
 - `.gitee-ci.yml`（GiteeGo）已停用：只产 Linux 制品、缺 CLI 转存、缺 Windows 更新清单，且与 GitHub Actions 并行会在同一码云 release 上重复上传制品。
 - 发版：`git tag -a vX.X.X && git push github vX.X.X`（`github` remote = github.com/shdowzh888/mimo-studio 发布仓；`origin` = Gitee 主仓库）。
-- 产物分工：GitHub Release 放多平台安装包 + `latest.yml`/`blockmap`（Windows 自动更新读它）；码云 release 只做国内下载分发，并托管转存的 CLI 归档。
+- 产物分工：GitHub Release 放多平台安装包 + `latest.yml`/`blockmap`（Windows 自动更新读它）；码云 release 只做国内下载分发（>100MB 的文件跳过）。
 
 **码云 release job 的三个步骤**（`gitee-release`，顺序固定）
 
@@ -1192,6 +1191,8 @@ window.__ZUSTAND__ = useChatStore.getState()
   - 现在改为显式判 HTTP 码 + 回读核对：宁可 job 变红，也不要静默少文件。
 - 码云单文件硬限 100MB → `.dmg`（109–113MB）与 `.AppImage`（116MB）会被跳过，**码云 release 上没有 macOS dmg 和 AppImage**，这两个需回 GitHub Release 下载。
 - `GITEE_TOKEN` secret 失效时码云一律返回 `{"message":"401 Unauthorized"}`，脚本会先校验 token 再干活，避免后面 jq 解析错误体时报出看不懂的错。
+
+> **已过时（v1.7 起）**：单内核不再需要 MiMo CLI。当前 `release.yml` 里没有任何 CLI 下载 / 转存步骤，`scripts/release.cjs` 的下载步骤也已删除；下面整段保留作历史参考。
 
 **MiMo CLI 归档转存（国内下载源）**
 
@@ -1212,7 +1213,7 @@ window.__ZUSTAND__ = useChatStore.getState()
 - 代码主仓库 = Gitee `shdowzh/mimo-studio`（国内下载源）；**发布仓 = GitHub `shdowzh888/mimo-studio`**（GitHub Actions 构建 + GitHub Release + 自动更新 feed）。
 - 起因：原 GitHub 镜像 `shdowzh/mimo-studio` 的属主账号在本机取不到写权限 —— gh 的 `ghu_`（GitHub App 用户令牌）受 App 安装范围限制，既不能推代码也不能改协作者；故 v1.6.0 起改在 `shdowzh888` 名下发布。
 - 代价：v1.5.0 及更早版本的自动更新 feed 仍指向 `shdowzh/mimo-studio`，**老用户收不到 v1.6.0 的自动更新**，需手动下载；新版本 feed 随 `build.publish.owner` 指向新仓。
-- 新仓必须配置 `GITEE_TOKEN` 仓库密钥（码云私人令牌，projects 权限），否则 `gitee-release` job 失败 —— 码云 release 与 CLI 归档都不会产出。
+- 新仓必须配置 `GITEE_TOKEN` 仓库密钥（码云私人令牌，projects 权限），否则 `gitee-release` job 失败 —— 码云 release 不会产出。
 - 旧镜像 `shdowzh/mimo-studio` 冻结在 v1.5.0；等属主账号恢复写权限后，再把 main 与标签同步过去。
 
 **退出确认框行为约定**
@@ -1220,6 +1221,8 @@ window.__ZUSTAND__ = useChatStore.getState()
 - 窗口关闭按钮（X）→ **弹确认框**（保留产品决策，不改成静默退出）。
 - 程序化退出（Cmd+Q / 自动更新 `quitAndInstall`）→ **静默退出不弹框**：自动更新重装必须能直接退出，macOS 惯例亦如此。
 - `before-quit` 先置 `isQuitting` 再 `cleanupAll()`：目的是避免 close 事件重复弹框、`cleanupAll()` 双跑（双跑才是真 bug），不是为了让所有退出路径都静默。
+
+> **已过时**：`src/lib/mimoClient.ts` 已删除。当前事件流由主进程 `electron/services/opencodeHost.cjs` 订阅 SDK 事件、翻译后经 `engine:event` 桥接到渲染层，连接生命周期由宿主负责；下面这段保留作历史参考。
 
 **SSE 连接生命周期**（`src/lib/mimoClient.ts`）
 
@@ -1356,3 +1359,30 @@ V1.3.0 OpenClaw 重设计后的一轮稳定性修复，无新功能：
 **同批清理（已删除）：** `src/lib/mimoClient.ts` 及其测试、`src/views/TerminalView/`、`electron/services/streaming.cjs` 与 `mimoInstaller.cjs`、`preload` / `ipc.ts` 的 `mimo` 与 `terminal` 命名空间、`main.cjs` 的 `mimo:*` 与 `terminal:*` IPC、`ViewId` 的 `terminal`、`package.json` 的 xterm 三件套。
 
 **仍待处理：** `chatStore.test.ts` 未 mock `@/lib/engine`，agent 路径零覆盖；README 码云列因 v1.7.1 制品全部超 100MB 而无安装包。
+
+---
+
+## 未发版（main）— MCP 视图接入内核配置 + 保存后刷新加固
+
+**背景：** MCP 视图此前读本地 DB 的 `settings.mcpServers`，与内核实际加载的配置无关，界面上的增删改对 Agent 不生效；同时保存后列表偶发不刷新。
+
+| 问题 | 根因 | 修复 |
+|------|------|------|
+| MCP 页面与内核实际配置脱节 | 数据源是本地 DB 的 `settings.mcpServers`，内核只认 `~/.config/opencode/opencode.jsonc` 的 `mcp` 字段 | 新增 `electron/services/mcpConfig.cjs`（jsonc-parser 保留注释读写、原子写、语义无变化不落盘）+ `engine:mcp:list/save/remove` IPC，McpView 改为读写内核配置 |
+| 密钥可能下发到渲染层 | 读写链路要经过 IPC | `headers` / `environment` 的值只在主进程内读写，渲染层只拿 `hasHeaders` / `hasEnvironment` 布尔位 |
+| 保存 / 删除后改动不生效 | 内核只在启动时加载 MCP 配置 | 配置真变化时 `stopHost() + ensureHost()` 重启宿主，并在 toast 提示 |
+| 保存后列表不刷新、无提示 | 三个 handler 只有 `finally` 没有 `catch`，IPC reject 变成 unhandled rejection：无 toast、列表停在旧状态 | 补 `catch` 出错误提示；回读移入 `finally`（无论成败都重读配置）；`loadServers(silent)` 回读不闪「加载中」；刷新按钮改 `() => loadServers()`，避免事件对象被当第一个参数 |
+| 侧边栏死入口 | 「概览 / 活动」两个入口无对应视图 | 从 Sidebar 移除；SkillsView / McpView 过期文案一并修正 |
+
+**验证：** `npm run typecheck` 0 错；`npm run lint` 0 error / 95 warnings；`npm run test` 8 文件 99 passed / 2 skipped（含新增 `mcpConfig.test.cjs` 20 用例）；`npm run build` 通过。真实配置副本验证读到 5 个服务器、密钥零泄漏、增删后集合不变且可解析；真机「停用 → 启用」实测确认配置与内核进程均按预期变化。
+
+**未验证：** 刷新加固后的 UI 行为未做真机复测（当次会话桌面自动化工具不可用）。
+
+**同批代码清理（2026-12-04）：**
+
+- `scripts/release.cjs`：删除 MiMo CLI 下载步骤与 `getAssetName` / `downloadBundledCli`（连带 `os` / `cliDir` / `GITHUB_RELEASE_BASE`），第 0 步由 `build-opencode.cjs` 改为 `build-sdk-bundle.cjs` —— 原步骤会清空 `opencode-dist/` 并删掉宿主需要的 `sdk.mjs`
+- 源码里 12 处「mimo serve」注释改为单内核现状（`main.cjs` CSP 注释、`opencodeHost.cjs`、`secret.cjs` / `secret.ts`、`sseHandlers.ts`、`chatStore.ts`、`mimoTypes.ts`、`ConversationList.tsx`、`ChatView/index.tsx`）；`main.cjs` 的 CSP 策略本身未改动
+- `electron/services/database.cjs` 追加 migration 3 → 4：启动时删除孤儿设置键 `mcpServers`（本机实测该键不存在，删 0 行）
+- 验证：`node --check` 7 个改动文件全过；`typecheck` 0 错；`lint` 0 error / 95 warnings；`test` 8 文件 99 passed / 2 skipped；`build` exit 0
+
+**仍待处理：** 刷新加固后的 UI 行为未做真机复测；`scripts/build-opencode.cjs` 旧链路未删除（保留 `npm run opencode:build`，但会破坏 `opencode-dist/`）；`build-sdk-bundle.cjs` 里 Electron 版本号注释未复核。

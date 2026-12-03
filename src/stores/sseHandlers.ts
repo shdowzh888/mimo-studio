@@ -1,5 +1,5 @@
 // SSE 事件 → chatStore 状态更新
-// 所有 mimo serve 推送事件的处理逻辑，从 chatStore.initSSE() 抽出
+// 所有内核事件（主进程翻译后经 engine:event 推送）的处理逻辑，从 chatStore.initSSE() 抽出
 // 每个 handler 返回 Partial<ChatState>（由调用方 set 进 store）
 
 import type {

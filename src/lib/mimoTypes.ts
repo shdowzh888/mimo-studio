@@ -1,4 +1,4 @@
-// MiMo Code Desktop — mimo serve API 类型定义
+// 暇客 — OpenCode v2 内核消息 / 事件类型定义（沿用上游 Zod schema 形状）
 // 基于 MiMo-Code 源码 packages/opencode/src/session/message-v2.ts 等文件的 Zod schema
 
 // ============================================================

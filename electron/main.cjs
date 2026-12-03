@@ -302,11 +302,11 @@ app.whenReady().then(async () => {
   const CSP_HEADER = [
     "default-src 'self'",
     "script-src 'self'",
-    // React style prop / xterm 内联样式需要 style 属性放行，无法避免
+    // React style prop 内联样式需要 style 属性放行，无法避免
     "style-src 'self' 'unsafe-inline'",
-    // 附件图片与终端下拉箭头均为 data: URI
+    // 附件图片等内嵌资源为 data: URI
     "img-src 'self' data:",
-    // SSE / PTY WebSocket：mimo serve 端口动态，用端口通配覆盖。
+    // 本地回环端口通配（http/ws）：本地推理服务（Ollama 等）走 localhost；内核事件已改走 IPC，不再需要 SSE / PTY 端口。
     // https: 必须放行 —— directChat 离线直连各 Provider API、模型列表拉取、
     // 技能商店下载均为渲染端发起的外部 HTTPS 请求，收紧到白名单会全部被拦。
     // 本地推理服务（Ollama 等）默认走 localhost 明文 HTTP，一并放行；

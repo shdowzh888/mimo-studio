@@ -128,7 +128,7 @@ function listApiKeyProviders() {
   return Object.keys(readEncryptedMap())
 }
 
-/** 一次性返回全部解密后的 keys（仅在主进程内使用，例如同步给 mimo serve） */
+/** 一次性返回全部解密后的 keys（仅在主进程内使用，例如同步进内核配置 opencode.jsonc） */
 function getAllApiKeys() {
   const map = readEncryptedMap()
   const out = {}

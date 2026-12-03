@@ -1,4 +1,4 @@
-// ChatView 入口 — 基于 mimo serve 的实时聊天
+// ChatView 入口 — 基于 OpenCode v2 内核的实时聊天
 // SSE + 连接初始化已移至 App.tsx，此处只读状态
 
 import { useEffect, useMemo } from 'react'

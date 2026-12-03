@@ -1,8 +1,9 @@
-// 编译 opencode server 为可嵌入的 JS 文件
+// 编译 opencode server 为可嵌入的 JS 文件（v1.7 之前的旧链路，宿主已不再使用）
 // Usage: node scripts/build-opencode.cjs [path-to-mimocode-fork]
 //
-// 需要 Bun 运行时。从 MiMo Code 源码编译服务端，产出 node.js 供
-// streaming.cjs 的嵌入模式直接 import。
+// 需要 Bun 运行时。产物是旧版 server dist（node.js），原消费方 streaming.cjs 已删除。
+// ⚠️ 本脚本会先清空 opencode-dist/ 再拷入旧产物，会连带删掉宿主需要的 opencode-dist/sdk.mjs；
+//    当前发布链路请用 node scripts/build-sdk-bundle.cjs。
 
 const { execSync } = require('child_process')
 const fs = require('fs')

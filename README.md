@@ -31,11 +31,19 @@
 - **多模型切换** — 实时切换模型，API Key 自动同步到内核配置（`~/.config/opencode/opencode.jsonc`）
 - **聊天附件** — 图片直接粘贴、任意文件拖入/点选，AI 按需读取
 - **技能管理** — 可视化管理 AI 行为规则，支持从商店下载
+- **MCP 管理** — 直接读写内核真正加载的 `~/.config/opencode/opencode.jsonc`，保存或删除后自动重启内核生效；密钥字段只留在主进程，界面不显示其内容
 - **记忆编辑** — 用户画像 + 项目记忆，Markdown 实时编辑
 - **本地优先** — API Key 存储于本地 SQLite，不上传任何第三方
 - **免 CLI 开箱即用** — 内核是进程内 SDK 宿主，不需要下载或安装任何 CLI 二进制
 
 ## 版本历史
+
+### 未发版（main 分支）— MCP 视图接入内核配置
+
+- **MCP 视图改读写内核配置**：此前页面读本地数据库里的旧 `mcpServers`，与内核实际加载的配置无关；现改为读写 `~/.config/opencode/opencode.jsonc` 的 `mcp` 字段（保留手写注释），保存 / 删除后自动重启内核生效
+- **密钥不出主进程**：`headers` / `environment` 的值只在主进程内读写，界面只显示「含请求头 / 含环境变量」标记
+- **保存后列表必定刷新**：修掉保存失败时无提示、列表停在旧状态的问题，现在无论成败都会重读配置
+- **侧边栏瘦身**：移除「概览 / 活动」两个无对应视图的入口
 
 ### V1.7.1 — 单内核收敛后的遗留清理
 
@@ -169,7 +177,7 @@ npm run electron:build:all    # 构建全部平台
 
 ### 终端
 
-v1.7 单内核下终端已从导航移除：opencode-v2 未接入 PTY，视图与本地 shell IPC 保留为遗留代码。
+v1.7 单内核下终端已彻底下线：opencode-v2 未接入 PTY，终端视图、xterm 依赖与 `terminal:*` IPC 均已删除。
 
 ### 技能
 
@@ -178,6 +186,12 @@ v1.7 单内核下终端已从导航移除：opencode-v2 未接入 PTY，视图�
 <p align="center">
   <img src="screenshots/skills.png" width="720" alt="技能管理界面" />
 </p>
+
+### MCP 服务器
+
+左侧「MCP」进入，页面直接读写内核加载的 `~/.config/opencode/opencode.jsonc`：可添加（本地命令 / 远程 URL）、停用 / 启用、删除（两步确认）。保存或删除后应用会自动重启内核让改动生效。
+
+环境变量与请求头等密钥字段请直接编辑该文件，页面只显示「含环境变量 / 含请求头」标记，不显示其内容。
 
 ### 记忆
 
@@ -194,7 +208,8 @@ v1.7 单内核下终端已从导航移除：opencode-v2 未接入 PTY，视图�
 | 框架 | Electron 45 |
 | 前端 | React 19 + TypeScript + Zustand |
 | 样式 | Tailwind CSS 3 |
-| 终端 | xterm.js 5（遗留，导航已移除） |
+| 内核 | @opencode/sdk 2（主进程进程内宿主） |
+| 配置 | jsonc-parser（保留注释读写 opencode.jsonc） |
 | 存储 | better-sqlite3 |
 | 构建 | Vite + electron-builder |
 
@@ -205,7 +220,7 @@ Renderer (React)
     ├─ ChatView    — 聊天界面（Part 多态渲染）
     ├─ SkillsView  — 技能管理
     ├─ MemoryView  — 记忆编辑
-    ├─ McpView     — MCP 服务器
+    ├─ McpView     — MCP 服务器（读写 opencode.jsonc）
     └─ SettingsView — Provider 配置 + 模型参数
     │
     ├─ lib/engine (IPC 桥)   — opencode-v2 内核，主进程 SDK 宿主

@@ -18,7 +18,7 @@ const outfile = path.join(__dirname, '..', 'opencode-dist', 'sdk.mjs')
 
 // 这些包在打包产物中以 stub 形式存在：
 // - @parcel/watcher：文件监视（N-API 原生），嵌入宿主不使用
-// - ffi-rs / @lydell/node-pty：原生 FFI/PTY，终端走 mimocode 内核
+// - ffi-rs / @lydell/node-pty：原生 FFI/PTY，宿主不提供终端能力（v1.7 起终端已下线）
 // - @anthropic-ai/claude-agent-sdk：可选依赖，npm 树里不存在
 const STUBBED = [
   '@parcel/watcher',

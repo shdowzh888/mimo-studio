@@ -53,7 +53,7 @@ npm run electron:build:win
 主进程 (electron/, CommonJS .cjs)
   ├─ main.cjs                 窗口 / 自定义协议 / IPC / 自动更新
   ├─ services/opencodeHost.cjs  SDK 宿主生命周期 + 事件翻译 + 内核配置写盘
-  └─ services/                database / files / secret / opencodeHost
+  └─ services/                database / files / secret / opencodeHost / mcpConfig
 ```
 
 ### 两条发送路径（`src/stores/chatFlow.ts`）
@@ -93,15 +93,17 @@ npm run electron:build:win
 
 2. **API Key 存储迁移** — 老版本明文存 `settings.apiKeys`，现在走 `safeStorage` 加密（`electron/services/secret.cjs`），落在另一个键上。**渲染端别再读 `settings:get('apiKeys')`**，会拿到空。`secret.migrateLegacyIfNeeded()` 在 app ready 后调用，别删。
 
-3. **窗口生命周期** — `mainWindow.on('close')` 拦截关闭、弹确认框、调 `cleanupAll()`（杀终端子进程 + 停遗留 mimo serve + 停 OpenCode 宿主 + 关 DB）。任何新增的子进程/连接都要在 `cleanupAll()` 里加清理，否则退出后留僵尸进程。
+3. **窗口生命周期** — `mainWindow.on('close')` 拦截关闭、弹确认框、调 `cleanupAll()`（停 OpenCode 宿主 + 关 DB；终端与 mimo serve 已下线）。任何新增的子进程/连接都要在 `cleanupAll()` 里加清理，否则退出后留僵尸进程。
 
 4. **退出确认框**是产品决策，别改成静默退出。
 
-5. **MiMo CLI 已彻底退出** — v1.7 起单内核 opencode-v2。`mimoInstaller.cjs` / `streaming.cjs` / `mimoClient.ts` / `TerminalView` 以及 `mimo:*`、`terminal:*` IPC 已全部删除，启动不再检测/下载 MiMo CLI。别恢复自动安装，也别把 CLI 二进制 commit 进仓库。
+5. **MiMo CLI 已彻底退出** — v1.7 起单内核 opencode-v2。`mimoInstaller.cjs` / `streaming.cjs` / `mimoClient.ts` / `TerminalView` 以及 `mimo:*`、`terminal:*` IPC 已全部删除，启动不再检测/下载 MiMo CLI。别恢复自动安装，也别把 CLI 二进制 commit 进仓库；也别再跑 `npm run opencode:build`（`scripts/build-opencode.cjs` 会清空 `opencode-dist/`，连带删掉宿主需要的 `sdk.mjs`）。
 
 6. **文件日志 `mimo-debug.log`** 写在 exe 同目录，打包后用户看不到控制台，靠它排查。主进程关键路径用 `debugLog`/`debugError`，别用裸 `console.log`。
 
 7. **新增 Provider 模板**进 `src/config/providerTemplates.ts`，填模板即可在设置页出现，无需改别处。
+
+8. **MCP 配置读写** — MCP 视图走 `engine:mcp:list/save/remove` → `electron/services/mcpConfig.cjs`，读写 `~/.config/opencode/opencode.jsonc` 的 `mcp` 字段（jsonc-parser 保留注释、原子写、语义无变化不落盘）。`headers` / `environment` 的值只在主进程，渲染层只拿 `hasHeaders` / `hasEnvironment` 布尔位。保存 / 删除会重启内核宿主、IPC 可能 reject —— handler 必须 `catch` 出提示并在 `finally` 里无条件回读配置，否则列表停在旧状态。
 
 ## 发布（详见记忆 `release-workflow`）
 
@@ -115,7 +117,7 @@ npm run electron:build:win
 
 ## 其他文档
 
-- `PROJECT.md` — 完整架构、改动记录、设计决策（最权威）
+- `PROJECT.md` — 完整改动记录与设计决策（最权威）；第 1–9 章是 mimocode 时代架构存档，当前架构看本文件
 - `UI-REDESIGN-PLAN.md` — V9 OpenClaw 视觉重设计规范（`mc-*` 语义 token、珊瑚粉品牌色）
 - `CONTRIBUTING.md` — 开发环境、提交规范、PR 流程
 - `README.md` — 用户向说明 + 下载链接

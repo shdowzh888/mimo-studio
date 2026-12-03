@@ -135,7 +135,7 @@ const MIGRATIONS = [
     `)
   },
   // 2 -> 3: 清理废弃表
-  // 当前架构聊天数据在 mimo serve 侧，设置走 settings 表，API key 走 secret.cjs 的加密键。
+  // （v1.5 当时）聊天数据在 mimo serve 侧，设置走 settings 表，API key 走 secret.cjs 的加密键。
   // 以下五张表是旧直连时代遗留，全代码无任何读写（已核实），DROP 掉减少困惑。
   // 注意：fresh install 仍会先建表（migration 0/1）再在此 DROP —— append-only 规则下
   // 不改已发布 migration，这点一次性浪费可接受。
@@ -150,6 +150,14 @@ const MIGRATIONS = [
       DROP TABLE IF EXISTS providers;
     `)
     console.log('[db] Dropped legacy tables: messages, conversations, api_keys, mcp_servers, providers')
+  },
+  // 3 -> 4: 清理孤儿设置键
+  // MCP 视图已改为读写 ~/.config/opencode/opencode.jsonc 的 mcp 字段（见 services/mcpConfig.cjs），
+  // settings 表里的 mcpServers 键不再有任何读写方，属残留数据。
+  (db) => {
+    const r = db.prepare(`DELETE FROM settings WHERE key = 'mcpServers'`).run()
+    const n = r && typeof r.changes === 'number' ? r.changes : 0
+    if (n > 0) console.log(`[db] Removed orphan settings key: mcpServers (${n} row)`)
   },
   // 后续 migration 在此 push：
   //   (db) => { db.exec('ALTER TABLE ... ADD COLUMN ...') }

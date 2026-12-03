@@ -30,7 +30,7 @@ export async function listApiKeyProviders(): Promise<string[]> {
 
 /**
  * 一次性拉取全部 keys（解密后明文）
- * 仅用于 UI 初始渲染、向 mimo serve 同步等场景；不要常驻 React state
+ * 仅用于 UI 初始渲染、向内核配置同步等场景；不要常驻 React state
  */
 export async function loadAllApiKeys(): Promise<Record<string, string>> {
   if (!isElectron()) return {}

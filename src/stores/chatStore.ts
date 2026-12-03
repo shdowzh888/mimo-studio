@@ -90,7 +90,7 @@ export const selectors = {
 }
 
 export interface ChatState {
-  // === mimo serve 连接状态（discriminated union）===
+  // === 内核宿主连接状态（discriminated union）===
   serverState: ServerState
   setServerState: (state: ServerState) => void
 
@@ -151,7 +151,7 @@ export interface ChatState {
   retryInit: () => void
 }
 
-// 轮询 listSkills 直到 mimo serve 就绪或超时（30 次 × 1s）
+// 轮询 listSkills 直到内核宿主就绪或超时（30 次 × 1s）
 // initSSE 的 server.connected 与 retryInit 共用，避免两份近乎复制的轮询逻辑分叉。
 // 防重入：SSE 重连/用户重试会并发启动多条链，用代际计数让旧链在过期后停止 setState，
 // 否则旧链的超时 error 会改写新链刚写入的 ready，状态机来回抖动。

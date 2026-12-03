@@ -6,7 +6,7 @@
 // 2. 事件泵：v2 事件 → 翻译成应用归一化词表（SSEHandlerMap 的契约）→ webContents.send
 // 3. 凭据：v2 运行时从 ~/.config/opencode/opencode.jsonc 读 provider 配置
 //    （实测 PUT /auth 写 auth.json 的方式在 v2 无效），因此 setAuth 走配置文件合并
-// 4. 退出清理挂在 cleanupAll —— 与终端/mimo serve 同等待遇
+// 4. 退出清理挂在 cleanupAll（停宿主 + 关 DB）
 
 const { ipcMain, BrowserWindow, app } = require('electron')
 const fs = require('fs')

@@ -1,4 +1,4 @@
-// 会话列表 — 基于 mimo serve Session API
+// 会话列表 — 基于内核 Session API（engine:session:list）
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useChatStore } from '@/stores/chatStore'

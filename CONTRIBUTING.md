@@ -24,9 +24,9 @@ mimo-studio/
 ├── electron/            # Electron 主进程
 │   ├── main.cjs         # 入口、窗口、IPC
 │   ├── preload.cjs      # contextBridge
-│   └── services/        # 数据库、文件、终端
+│   └── services/        # 数据库、文件、密钥、内核宿主、MCP 配置
 ├── src/                 # 渲染进程
-│   ├── lib/             # MiMoClient、directChat、类型
+│   ├── lib/             # 内核抽象（engine/）、directChat、类型、IPC 封装
 │   ├── stores/          # Zustand 状态管理
 │   ├── views/           # 页面组件
 │   ├── components/      # 通用组件

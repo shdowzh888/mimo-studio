@@ -27,12 +27,13 @@ export default function McpView() {
   const [formCommand, setFormCommand] = useState('')
   const [formUrl, setFormUrl] = useState('')
 
-  const loadServers = useCallback(async () => {
+  // silent：保存后的回读不闪「加载中」，避免列表看起来像没刷新
+  const loadServers = useCallback(async (silent = false) => {
     if (!isElectron()) {
       setLoading(false)
       return
     }
-    setLoading(true)
+    if (!silent) setLoading(true)
     try {
       const r = await getAPI().engine.mcpList()
       if (r.ok) {
@@ -44,7 +45,7 @@ export default function McpView() {
     } catch (e) {
       addToast(e instanceof Error ? e.message : '读取 MCP 配置失败', 'error')
     }
-    setLoading(false)
+    if (!silent) setLoading(false)
   }, [addToast])
 
   useEffect(() => {
@@ -73,9 +74,12 @@ export default function McpView() {
       setFormCommand('')
       setFormUrl('')
       addToast(r.restarted ? '已写入 ' + name + '，内核已重启生效' : '已写入 ' + name, 'success')
-      await loadServers()
+    } catch (e) {
+      addToast(e instanceof Error ? e.message : '添加失败', 'error')
     } finally {
       setBusyName(null)
+      // 无论成败都回读配置文件：保存会重启内核，IPC 回复可能丢失，列表不能停在旧状态
+      await loadServers(true)
     }
   }
 
@@ -90,9 +94,11 @@ export default function McpView() {
       }
       const verb = server.enabled ? ' 已停用' : ' 已启用'
       addToast(server.name + verb + (r.restarted ? '，内核已重启生效' : ''), 'success')
-      await loadServers()
+    } catch (e) {
+      addToast(e instanceof Error ? e.message : '切换失败', 'error')
     } finally {
       setBusyName(null)
+      await loadServers(true)
     }
   }
 
@@ -107,9 +113,11 @@ export default function McpView() {
       }
       setConfirmName(null)
       addToast('已删除 ' + server.name + (r.restarted ? '，内核已重启生效' : ''), 'success')
-      await loadServers()
+    } catch (e) {
+      addToast(e instanceof Error ? e.message : '删除失败', 'error')
     } finally {
       setBusyName(null)
+      await loadServers(true)
     }
   }
 
@@ -125,7 +133,7 @@ export default function McpView() {
         </div>
         <div className='flex items-center gap-2'>
           <span className='text-2xs text-mc-text-muted bg-mc-elevated px-1.5 py-0.5 rounded'>opencode.jsonc</span>
-          <Button variant='ghost' size='sm' icon={<RefreshCw size={12} />} onClick={loadServers}>
+          <Button variant='ghost' size='sm' icon={<RefreshCw size={12} />} onClick={() => loadServers()}>
             刷新
           </Button>
           <Button variant='ghost' size='sm' icon={<Plus size={12} />} onClick={() => setAddModalOpen(true)}>

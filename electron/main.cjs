@@ -1,7 +1,6 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net } = require('electron')
 const fs = require('fs')
 const path = require('path')
-const os = require('os')
 
 // ============================================================
 // 文件日志 — 写入 exe 同目录的 mimo-debug.log
@@ -40,8 +39,6 @@ function debugError(...args) {
   }
 }
 const { initDatabase, getDb, closeDatabase } = require('./services/database.cjs')
-const { startMimoServe, stopMimoServe, isMimoServeRunning, getMimoServePort, getMimoServePassword, getServeMode } = require('./services/streaming.cjs')
-const { detect: mimoDetect, install: mimoInstall, autoInstallIfNeeded } = require('./services/mimoInstaller.cjs')
 const { readMemory, writeMemory, readSkills, readSkill, writeSkill, deleteSkill, bootstrapDefaultFiles, readAsDataUrl, statFile } = require('./services/files.cjs')
 const secret = require('./services/secret.cjs')
 const opencodeHost = require('./services/opencodeHost.cjs')
@@ -81,7 +78,6 @@ process.on('unhandledRejection', (reason) => {
 
 let mainWindow
 let isQuitting = false
-const terminalSessions = new Map()
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -186,34 +182,6 @@ function createWindow() {
 }
 
 function setupIPC() {
-  // === Mimo Server 管理 ===
-  ipcMain.handle('mimo:startServer', async () => {
-    const port = await startMimoServe()
-    return { port, password: getMimoServePassword() }
-  })
-
-  ipcMain.handle('mimo:stopServer', async () => {
-    stopMimoServe()
-  })
-
-  ipcMain.handle('mimo:serverStatus', async () => {
-    return {
-      running: isMimoServeRunning(),
-      port: getMimoServePort(),
-      password: getMimoServePassword(),
-      mode: getServeMode(),
-    }
-  })
-
-  // === Mimo CLI 检测/安装 ===
-  ipcMain.handle('mimo:detect', () => {
-    return mimoDetect()
-  })
-
-  ipcMain.handle('mimo:install', (event) => {
-    return mimoInstall(mainWindow)
-  })
-
   // === 本地设置 ===
   const db = getDb
   ipcMain.handle('settings:get', (event, key) => {
@@ -251,92 +219,6 @@ function setupIPC() {
 
   // === OpenCode v2 引擎（SDK 进程内宿主 + IPC 桥）===
   opencodeHost.register()
-
-  // === 终端（本地 shell — 可用于 mimo serve 离线时）===
-  const cp = require('child_process')
-
-  ipcMain.handle('terminal:create', (event, opts) => {
-    const id = require('crypto').randomUUID()
-    const shell = opts?.shell || (process.platform === 'win32' ? 'cmd.exe' : process.env.SHELL || '/bin/bash')
-    const cwd = opts?.cwd || process.cwd()
-
-    // 确保 PATH 包含 mimo 可能的安装位置
-    const env = { ...process.env }
-    const pathExt = process.platform === 'win32' ? [
-      path.join(os.homedir(), '.mimocode', 'bin'),
-      path.join(os.homedir(), 'AppData', 'Roaming', 'npm'),
-    ] : []
-    const existingPath = env.PATH || ''
-    for (const p of pathExt) {
-      if (fs.existsSync(p) && !existingPath.includes(p)) {
-        env.PATH = p + ';' + env.PATH
-      }
-    }
-
-    const args = process.platform === 'win32' && shell.toLowerCase().includes('cmd') ? ['/K'] : []
-    const proc = cp.spawn(shell, args, {
-      cwd,
-      env,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: false,
-    })
-
-    proc.stdout.on('data', (data) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send(`terminal:data:${id}`, data.toString('utf-8'))
-      }
-    })
-
-    proc.stderr.on('data', (data) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send(`terminal:data:${id}`, data.toString('utf-8'))
-      }
-    })
-
-    proc.on('exit', (code) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send(`terminal:exit:${id}`, code)
-        // 通知渲染层清理该 session 的 data listener
-        mainWindow.webContents.send(`terminal:cleanup:${id}`)
-      }
-      terminalSessions.delete(id)
-    })
-
-    proc.on('error', (err) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send(`terminal:data:${id}`, `\r\n\x1b[31m${err.message}\x1b[0m\r\n`)
-      }
-    })
-
-    terminalSessions.set(id, { id, proc, opts, alive: true })
-    return id
-  })
-
-  ipcMain.handle('terminal:write', (event, sessionId, data) => {
-    const session = terminalSessions.get(sessionId)
-    if (session?.proc && session.alive) {
-      session.proc.stdin.write(data)
-    }
-  })
-
-  ipcMain.handle('terminal:resize', (event, sessionId, cols, rows) => {
-    // 本地 shell 模式：Unix 上用 ioctl，Windows cmd.exe 不支持
-    const session = terminalSessions.get(sessionId)
-    if (session?.proc && session.alive && process.platform !== 'win32') {
-      try {
-        // Node.js 不直接暴露 ioctl；这里仅作占位，实际 PTY resize 由渲染层 WebSocket 完成
-      } catch {}
-    }
-  })
-
-  ipcMain.handle('terminal:kill', (event, sessionId) => {
-    const session = terminalSessions.get(sessionId)
-    if (session?.proc) {
-      session.alive = false
-      try { session.proc.kill() } catch {}
-    }
-    terminalSessions.delete(sessionId)
-  })
 
   // === 文件 I/O ===
   ipcMain.handle('files:readMemory', (event, type) => {
@@ -513,10 +395,8 @@ app.whenReady().then(async () => {
     ipcMain.handle('window:close', () => mainWindow?.close())
     ipcMain.handle('window:isMaximized', () => mainWindow?.isMaximized() ?? false)
 
-    // 首次启动时自动安装 MiMo CLI（如果缺失），非阻塞
-    autoInstallIfNeeded(mainWindow).catch(err => {
-      console.error('[main] Auto-install failed:', err.message)
-    })
+    // v1.7 起为 opencode-v2 单内核（进程内 SDK 宿主），MiMo CLI 不再参与运行链路。
+    // 旧版「首次启动自动安装 MiMo CLI」已移除：新用户不会静默下载用不上的 CLI 二进制。
 
     // 自动更新检查（仅生产环境）
     setupAutoUpdater()
@@ -536,26 +416,10 @@ app.whenReady().then(async () => {
 
 // 清理所有资源（退出时调用）
 function cleanupAll() {
-  // 1. 杀掉所有终端子进程
-  for (const [id, session] of terminalSessions) {
-    try { if (session.alive) session.proc.kill() } catch {}
-    terminalSessions.delete(id)
-  }
-
-  // 2. 停止 mimo serve（先走优雅关闭）
-  try { stopMimoServe() } catch {}
-
-  // 3. Windows 上强制杀干净残留 mimo 进程树
-  if (process.platform === 'win32') {
-    try {
-      require('child_process').execSync('taskkill /f /t /im mimo.exe 2>nul', { timeout: 5000, stdio: 'ignore' })
-    } catch {}
-  }
-
-  // 4. 停止 OpenCode SDK 宿主（进程内，无子进程，同步即可）
+  // 1. 停止 OpenCode SDK 宿主（进程内，无子进程，同步即可）
   try { opencodeHost.stopHost() } catch {}
 
-  // 5. 关闭数据库
+  // 2. 关闭数据库
   try { closeDatabase() } catch {}
 }
 

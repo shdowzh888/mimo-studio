@@ -1,8 +1,7 @@
 // EngineClient — 内核抽象层
 //
-// 暇客 的聊天流量全部经过这个接口。当前有两个实现：
-// - mimocode：MiMo Code fork 内核（v1 方言，HTTP/SSE 直连）
-// - opencode-v2：上游 OpenCode v2 内核（@opencode/sdk 进程内宿主，经 IPC 桥接）
+// 暇客 的聊天流量全部经过这个接口。当前只有 opencode-v2 一个实现
+// （上游 OpenCode v2，@opencode/sdk 进程内宿主，经 IPC 桥接）；mimocode 实现已随 v1.7 单内核收敛移除。
 //
 // 约定：
 // 1. 事件词表以本应用归一化后的 { type, properties } 为准（SSEEventPayload），

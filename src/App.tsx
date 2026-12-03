@@ -12,7 +12,6 @@ import ChatView from '@/views/ChatView'
 import type { ViewId } from '@/lib/types'
 
 // 非默认视图懒加载，减少首屏 JS 解析量
-const TerminalView = lazy(() => import('@/views/TerminalView'))
 const MemoryView = lazy(() => import('@/views/MemoryView'))
 const SkillsView = lazy(() => import('@/views/SkillsView'))
 const McpView = lazy(() => import('@/views/McpView'))
@@ -20,7 +19,6 @@ const SettingsView = lazy(() => import('@/views/SettingsView'))
 
 const viewMap: Record<ViewId, React.ComponentType> = {
   chat: ChatView,
-  terminal: TerminalView,
   memory: MemoryView,
   skills: SkillsView,
   mcp: McpView,
@@ -70,7 +68,7 @@ function App() {
     })
   }, [])
 
-  // 全局初始化：SSE + 连接 mimo serve（只执行一次，切换视图不会重复）
+  // 全局初始化：事件订阅 + 连接内核（只执行一次，切换视图不会重复）
   useEffect(() => {
     if (_appInitialized || !isElectron()) return
     _appInitialized = true

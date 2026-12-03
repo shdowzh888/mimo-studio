@@ -514,7 +514,7 @@ export interface HealthResponse {
 // View & Local Types (保留)
 // ============================================================
 
-export type ViewId = 'chat' | 'terminal' | 'memory' | 'skills' | 'mcp' | 'settings'
+export type ViewId = 'chat' | 'memory' | 'skills' | 'mcp' | 'settings'
 
 // ============================================================
 // Draft Attachment（草稿附件，渲染端持有，未发送）

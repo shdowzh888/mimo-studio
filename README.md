@@ -5,7 +5,7 @@
 <h1 align="center">暇客</h1>
 
 <p align="center">
-  <strong>AI Agent 桌面工作站 · 双内核 OpenCode / MiMo Code</strong>
+  <strong>AI Agent 桌面工作站 · 单内核 OpenCode v2</strong>
 </p>
 
 <p align="center">
@@ -16,7 +16,7 @@
 
 ---
 
-**暇客（Xiake）** 是 AI 编码 Agent 的跨平台桌面工作站：内置 **OpenCode v2** 与 **MiMo Code** 双内核（设置页一键切换），具备工具调用、文件操作、终端命令执行等完整 Agent 能力，珊瑚粉视觉 + 中文友好交互——让 Agent 干活，你摸鱼。
+**暇客（Xiake）** 是 AI 编码 Agent 的跨平台桌面工作站：内置 **OpenCode v2** 单内核（`@opencode/sdk` 进程内宿主，免 CLI、免下载、开箱即用），具备工具调用、文件操作等完整 Agent 能力，珊瑚粉视觉 + 中文友好交互——让 Agent 干活，你摸鱼。
 
 <p align="center">
   <img src="screenshots/chat-main.png" width="720" alt="暇客 聊天界面" />
@@ -25,17 +25,24 @@
 ## 特性
 
 - **完整 Agent 能力** — 工具调用可视化、文件 Diff 预览、权限请求确认
-- **全模型统一路由** — 所有模型（OpenAI / Anthropic / DeepSeek 等）统一经 MiMo Code Provider 系统，享受完整 Agent 能力
+- **全模型统一路由** — 所有模型（OpenAI / Anthropic / DeepSeek 等）统一经 OpenCode 内核的 Provider 系统，享受完整 Agent 能力
 - **8+ Provider 模板** — 预置 OpenAI、Anthropic、DeepSeek、Groq、阿里百炼、智谱、硅基流动等，填入 Key 即用
 - **自定义 Provider** — 支持 Ollama、vLLM、LocalAI 等任何 OpenAI 兼容 API
-- **多模型切换** — 实时切换模型，自动同步 API Key 到服务端
+- **多模型切换** — 实时切换模型，API Key 自动同步到内核配置（`~/.config/opencode/opencode.jsonc`）
 - **聊天附件** — 图片直接粘贴、任意文件拖入/点选，AI 按需读取
 - **技能管理** — 可视化管理 AI 行为规则，支持从商店下载
 - **记忆编辑** — 用户画像 + 项目记忆，Markdown 实时编辑
 - **本地优先** — API Key 存储于本地 SQLite，不上传任何第三方
-- **智能 CLI 安装** — 首次启动自动下载 MiMo CLI（优先本项目码云 release → GitHub 上游 → npm），无需手动配置
+- **免 CLI 开箱即用** — 内核是进程内 SDK 宿主，不需要下载或安装任何 CLI 二进制
 
 ## 版本历史
+
+### V1.7.1 — 单内核收敛后的遗留清理
+
+- **不再静默下载 MiMo CLI**：v1.7 起内核为 opencode-v2（进程内 SDK 宿主），启动时的自动检测/安装已移除；同时移除退出时 Windows 强杀 `mimo.exe` 的兜底（会误杀同名进程）
+- **附件恢复可用**：图片 / 文本附件此前在 opencode-v2 下被静默丢弃，现经 SDK `prompt.files`（`data:` / `file:` URL）真正送达内核
+- **发送失败不再自动降级**：内核在线但发送失败时直接报错，避免重复发送、偷换模型与丢附件
+- **文案与文档对齐**：清除「安装 MiMo CLI」「双内核」「切换 mimocode 内核」等已失效的指引
 
 ### V1.6.0 — 安全加固 + 发版链路打通
 
@@ -100,12 +107,14 @@
 > **码云**（国内快）：单文件 ≤100MB 的制品；**GitHub**（全量）：含 DMG / AppImage / deb 等大文件。
 > **码云只保留最新版** —— 码云附件总配额仅 1GB，发新版时旧 release 会被自动清理腾空间；**历史版本请用 GitHub Releases**（永久保留）。
 
-| 平台 | 码云（Gitee） | GitHub |
-|------|--------------|--------|
-| 🪟 **Windows** (x64) | [⬇ exe 安装包](https://gitee.com/shdowzh/mimo-studio/releases/download/v1.6.0/MiMo-Studio-Setup-1.6.0-win-x64.exe) (~86MB) | [⬇ exe 安装包](https://github.com/shdowzh888/mimo-studio/releases/download/v1.6.0/MiMo-Studio-Setup-1.6.0-win-x64.exe) (~86MB) |
-| 🐧 **Linux** (x64) | [⬇ tar.xz](https://gitee.com/shdowzh/mimo-studio/releases/download/v1.6.0/MiMo-Studio-1.6.0-linux-x64.tar.xz) (~77MB) | [⬇ tar.xz](https://github.com/shdowzh888/mimo-studio/releases/download/v1.6.0/MiMo-Studio-1.6.0-linux-x64.tar.xz) / [deb](https://github.com/shdowzh888/mimo-studio/releases/download/v1.6.0/MiMo-Studio-1.6.0-linux-amd64.deb) / [AppImage](https://github.com/shdowzh888/mimo-studio/releases/download/v1.6.0/MiMo-Studio-1.6.0-linux-x86_64.AppImage) |
-| 🍎 **macOS** (Apple Silicon) | [⬇ tar.xz](https://gitee.com/shdowzh/mimo-studio/releases/download/v1.6.0/MiMo-Studio-1.6.0-mac-arm64.tar.xz) (~70MB) | [⬇ tar.xz](https://github.com/shdowzh888/mimo-studio/releases/download/v1.6.0/MiMo-Studio-1.6.0-mac-arm64.tar.xz) / [DMG](https://github.com/shdowzh888/mimo-studio/releases/download/v1.6.0/MiMo-Studio-1.6.0-mac-arm64.dmg) |
-| 🍎 **macOS** (Intel) | [⬇ tar.xz](https://gitee.com/shdowzh/mimo-studio/releases/download/v1.6.0/MiMo-Studio-1.6.0-mac-x64.tar.xz) (~77MB) | [⬇ tar.xz](https://github.com/shdowzh888/mimo-studio/releases/download/v1.6.0/MiMo-Studio-1.6.0-mac-x64.tar.xz) / [DMG](https://github.com/shdowzh888/mimo-studio/releases/download/v1.6.0/MiMo-Studio-1.6.0-mac-x64.dmg) |
+| 平台 | 制品（v1.7.1） |
+|------|------|
+| 🪟 **Windows** (x64) | [⬇ Xiake-Setup-1.7.1-win-x64.exe](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.1/Xiake-Setup-1.7.1-win-x64.exe) (~151MB) |
+| 🐧 **Linux** (x64) | [tar.xz](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.1/Xiake-1.7.1-linux-x64.tar.xz) (~117MB) / [deb](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.1/Xiake-1.7.1-linux-amd64.deb) (~142MB) / [AppImage](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.1/Xiake-1.7.1-linux-x86_64.AppImage) (~188MB) |
+| 🍎 **macOS** (Apple Silicon) | [tar.xz](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.1/Xiake-1.7.1-mac-arm64.tar.xz) (~106MB) / [DMG](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.1/Xiake-1.7.1-mac-arm64.dmg) (~176MB) |
+| 🍎 **macOS** (Intel) | [tar.xz](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.1/Xiake-1.7.1-mac-x64.tar.xz) (~112MB) / [DMG](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.1/Xiake-1.7.1-mac-x64.dmg) (~180MB) |
+
+> ⚠️ **v1.7.1 没有码云安装包**：这一版全部制品都超过码云单文件 100MB 限制（exe 151MB / tar.xz 105–117MB / deb 142MB / AppImage 188MB / DMG 176–180MB），[码云 release](https://gitee.com/shdowzh/mimo-studio/releases) 只保留源码归档。请从 GitHub 下载。
 
 > **历史版本**：码云只保留最新版，旧版本请到 [GitHub Releases](https://github.com/shdowzh888/mimo-studio/releases) 下载（永久保留）。<br>
 > **macOS 用户**：首次打开提示"无法验证开发者"→ 系统设置 → 隐私与安全性 → 仍要打开。
@@ -127,15 +136,15 @@ npm run electron:build:linux  # 构建 Linux (AppImage + deb + tar.xz)
 npm run electron:build:all    # 构建全部平台
 ```
 
-> **关于 MiMo CLI**：安装包不内置 CLI 二进制（四平台合计约 157MB，超过码云单文件 100MB 限制），用户首次启动时自动下载 —— 优先本项目码云 release → GitHub 上游 → npm 装到用户目录再提取。
+> **关于内核**：v1.7 起为 OpenCode v2 单内核（`@opencode/sdk` 进程内宿主），不需要下载或安装任何 CLI 二进制；启动时也不会再检测/安装 MiMo CLI。
 
 ## 使用
 
 ### 首次启动
 
 1. 启动后进入引导程序 → 点击"开始使用"
-2. 自动检测/安装 MiMo CLI（优先本项目码云 release 下载，国内快；失败则回退 GitHub 上游 → npm）
-3. MiMo Serve 初始化期间显示蓝色"正在初始化"横幅，完成后自动切换为 Agent 模式
+2. 内核（OpenCode v2 进程内宿主）自动就绪，无需安装任何 CLI
+3. 在"设置 → Provider"填入任一 API Key 即可开始对话
 
 ### 基础聊天
 
@@ -147,7 +156,7 @@ npm run electron:build:all    # 构建全部平台
 
 ### 配置外部模型
 
-支持 8+ 主流 Provider，填入 API Key 即可使用。Key 安全存储于本地，自动同步到 MiMo Serve。
+支持 8+ 主流 Provider，填入 API Key 即可使用。Key 经 safeStorage 加密存于本地，并自动同步到内核配置。
 
 <p align="center">
   <img src="screenshots/settings-provider.png" width="720" alt="Provider 配置界面" />
@@ -160,7 +169,7 @@ npm run electron:build:all    # 构建全部平台
 
 ### 终端
 
-内置 xterm.js 终端，优先连接 MiMo Serve PTY，离线时自动回退本地 shell。
+v1.7 单内核下终端已从导航移除：opencode-v2 未接入 PTY，视图与本地 shell IPC 保留为遗留代码。
 
 ### 技能
 
@@ -182,10 +191,10 @@ npm run electron:build:all    # 构建全部平台
 
 | 层 | 技术 |
 |---|---|
-| 框架 | Electron 35 |
+| 框架 | Electron 45 |
 | 前端 | React 19 + TypeScript + Zustand |
 | 样式 | Tailwind CSS 3 |
-| 终端 | xterm.js 5 |
+| 终端 | xterm.js 5（遗留，导航已移除） |
 | 存储 | better-sqlite3 |
 | 构建 | Vite + electron-builder |
 
@@ -194,14 +203,13 @@ npm run electron:build:all    # 构建全部平台
 ```
 Renderer (React)
     ├─ ChatView    — 聊天界面（Part 多态渲染）
-    ├─ TerminalView — xterm.js 终端
     ├─ SkillsView  — 技能管理
     ├─ MemoryView  — 记忆编辑
     ├─ McpView     — MCP 服务器
-    └─ SettingsView — Provider 配置 + MiMo CLI 安装
+    └─ SettingsView — Provider 配置 + 模型参数
     │
-    ├─ MimoClient (HTTP/SSE)  — 所有模型经 MiMo Code Provider 系统
-    └─ directChat (Fallback)  — MiMo Serve 离线时透明降级，纯文本
+    ├─ lib/engine (IPC 桥)   — opencode-v2 内核，主进程 SDK 宿主
+    └─ directChat (Fallback) — 内核不可用时透明降级，纯文本
 ```
 
 ## 开发
@@ -215,8 +223,8 @@ npm run electron:build  # 构建桌面安装包
 
 ## 相关项目
 
-- [MiMo Code](https://github.com/XiaomiMiMo/MiMo-Code) — 上游项目，Agent 引擎
-- [MiMo Code Releases](https://github.com/XiaomiMiMo/MiMo-Code/releases) — 上游 CLI 二进制下载（国内走本项目码云 release，见上方安装说明）
+- [OpenCode](https://github.com/anomalyco/opencode) — 当前内核上游（v1.7 起）
+- [MiMo Code](https://github.com/XiaomiMiMo/MiMo-Code) — v1.6 及之前使用的 Agent 引擎（已下线）
 
 ## License
 

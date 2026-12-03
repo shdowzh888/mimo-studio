@@ -1,6 +1,8 @@
 # 暇客（Xiake）— 项目文档
 
 > 命名沿革：产品名 MiMo Studio → **暇客（Xiake）**（v1.6.0 后）；`mimo-app://` 协议、`~/.mimocode` 数据目录、npm 包名 `mimo-studio` 均保持不变。下文历史章节中的 MiMo Studio 为当时名称，按上下文理解。
+>
+> **架构时效**：第 1–11 章描述的是 mimocode（mimo serve）时代的架构；v1.7 起已收敛为 opencode-v2 单内核（主进程 SDK 宿主 + IPC 桥）。当前架构以 [AGENTS.md](AGENTS.md) 为准，本文件其余部分保留作历史参考。
 
 ## 目录
 1. [项目概述](#1-项目概述)
@@ -1334,3 +1336,23 @@ V1.3.0 OpenClaw 重设计后的一轮稳定性修复，无新功能：
 | CI gitee 上传卡死 | `attach_files` 的 `curl` 无超时/重试，单文件传输挂起致 job 无限空转 | 加 `--max-time 600 --retry 3 --retry-all-errors` + job `timeout-minutes: 30` 兜底 |
 
 **未改动（评估后判定为设计取舍或本地软件低风险）：** `webSecurity: false`（自定义协议 SSE 跨域所需）、`ensurePassword` 空串（MiMo serve SSE 不支持非空密码）、路径遍历 / 终端 spawn（本地单机操作，无外部攻击面）。
+
+---
+
+## v1.7.1 — 单内核收敛后的遗留清理（bugfix）
+
+**背景：** v1.7 把内核收敛为 opencode-v2（`@opencode/sdk` 进程内宿主），但启动链路、附件链路与文案仍停留在 mimocode 时代，实际行为与界面/文档描述不一致。
+
+| 问题 | 根因 | 修复 |
+|------|------|------|
+| 新用户启动静默下载 MiMo CLI | `main.cjs` 在 app ready 后无条件 `autoInstallIfNeeded()`，而 opencode-v2 不消费 CLI；渲染层对 `mimo:*` IPC 零引用 | 移除启动时的自动检测/安装调用 |
+| 退出时误杀同名进程 | `cleanupAll()` 里 `taskkill /f /t /im mimo.exe` | 单内核不再拉起 mimo serve，整段兜底删除 |
+| 图片/文本附件被静默丢弃 | `opencodev2.sendMessage` 只取 text part，file part 直接过滤掉 | 映射成 SDK `PromptInput.files`（`{ uri, name? }`，uri 支持 `data:` / `file:` URL，单个上限 20MB），经 IPC 透传到 `host.session.prompt` |
+| 发送失败后自动降级 | `sendViaAgent` catch 后 `return false`，与「错误消费后不要自动降级」约定相反 | 改为消费错误（`lastError` 走 `translateModelError`）并 `return true`，不再重发 |
+| 指引失效 | 多处文案仍写「安装 MiMo CLI」「双内核」「切换 mimocode 内核」 | 逐处改为当前内核语义；README / package.json / AGENTS.md / CLAUDE.md 同步 |
+
+**验证：** `npm run typecheck` 通过；`npm run test` 86 passed / 2 skipped。
+
+**同批清理（已删除）：** `src/lib/mimoClient.ts` 及其测试、`src/views/TerminalView/`、`electron/services/streaming.cjs` 与 `mimoInstaller.cjs`、`preload` / `ipc.ts` 的 `mimo` 与 `terminal` 命名空间、`main.cjs` 的 `mimo:*` 与 `terminal:*` IPC、`ViewId` 的 `terminal`、`package.json` 的 xterm 三件套。
+
+**仍待处理：** `chatStore.test.ts` 未 mock `@/lib/engine`，agent 路径零覆盖；README 码云列因 v1.7.1 制品全部超 100MB 而无安装包。

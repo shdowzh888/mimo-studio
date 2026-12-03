@@ -4,9 +4,9 @@
 // 翻译成 engine:* IPC 调用；内核事件经主进程翻译成应用归一化词表后
 // 通过 'engine:event' 频道回流，本类按 MimoClient 相同的分发模式派发。
 //
-// 已知限制（P2 阶段）：
-// - 终端 PTY：v2 SDK 侧接口形态未定，暂时抛不支持
-// - 图片/文件附件的 prompt：v2 files 参数形状待定，暂只传文本
+// 已知限制：
+// - 终端 PTY：v2 SDK 侧未接入，调用抛不支持（主进程本地 shell 终端 IPC 也已随单内核收敛删除）
+// - 附件：prompt 的 files 参数已接通（data: / file: URL）；回读时把消息的 files[] 映射成 file part
 
 import type { EngineClient, EngineConnectOptions, EngineSendMessageOptions } from './types'
 import type {
@@ -195,6 +195,28 @@ export class OpencodeV2Engine implements EngineClient {
       })
       .filter(Boolean)
       .map((p: any, i: number) => ({ ...p, id: `${m.id}-${i}`, messageID: m.id })) as any[]
+
+    // 附件不在 content 里，而在消息的 files[] 上（v2 Session.Message.files）：
+    //   { data, mime, source: { type:'inline' } | { type:'uri', uri }, name?, description? }
+    //   experimental-media-uri 变体没有 data，只有 { mime, source, name }，靠 source.uri 引用
+    const fileParts = (Array.isArray(m.files) ? m.files : [])
+      .map((f: any, i: number) => {
+        const mime = typeof f?.mime === 'string' ? f.mime : 'application/octet-stream'
+        const data = typeof f?.data === 'string' ? f.data : ''
+        const srcUri = typeof f?.source?.uri === 'string' ? f.source.uri : ''
+        // data 承载 URI（data: / file: / media: ref）；裸 base64 补 data URL 前缀
+        const url = data ? (/^(data|file|media):/i.test(data) ? data : `data:${mime};base64,${data}`) : srcUri
+        if (!url) return null
+        return {
+          type: 'file',
+          mime,
+          url,
+          filename: typeof f?.name === 'string' ? f.name : undefined,
+          id: `${m.id}-file-${i}`,
+          messageID: m.id,
+        }
+      })
+      .filter(Boolean) as any[]
     return {
       info: {
         id: m.id,
@@ -209,7 +231,7 @@ export class OpencodeV2Engine implements EngineClient {
         tokens: m.tokens,
         cost: m.cost,
       },
-      parts,
+      parts: [...fileParts, ...parts],
     } as unknown as MessageWithParts
   }
 
@@ -259,14 +281,19 @@ export class OpencodeV2Engine implements EngineClient {
   }
 
   async sendMessage(sessionID: string, parts: PartInput[], opts?: EngineSendMessageOptions): Promise<void> {
-    // v2 prompt 直接收 text —— v1 的 parts 数组取文本拼接（图片/文件附件暂不支持）
+    // v2 prompt 收 text + files：text part 拼成正文；file part（data: 内联图片 / file:// 路径）
+    // 映射成 SDK 的 files 数组（uri 必填，name 可选）。此前只取 text，附件被静默丢弃。
     const text = parts
       .map((p: any) => (p.type === 'text' ? p.text : ''))
       .filter(Boolean)
       .join('\n')
+    const files = parts
+      .filter((p: any) => p.type === 'file' && typeof p.url === 'string' && p.url.length > 0)
+      .map((p: any) => ({ uri: p.url as string, name: typeof p.filename === 'string' ? p.filename : undefined }))
     await this.api().sessionPrompt({
       sessionID,
       text,
+      files: files.length > 0 ? files : undefined,
       model: opts?.model ? { providerID: opts.model.providerID, modelID: opts.model.modelID } : undefined,
     })
     console.log(`[OpencodeV2] prompt committed ${sessionID}`)
@@ -315,19 +342,19 @@ export class OpencodeV2Engine implements EngineClient {
   // === PTY（终端）API ===
 
   async listPtys(): Promise<any[]> {
-    throw new Error('终端 PTY 在 opencode-v2 引擎下暂不可用（请切换 mimocode 内核）')
+    throw new Error('终端 PTY 在当前内核（opencode-v2）下不可用')
   }
 
   async createPty(_opts?: { shell?: string; cwd?: string; env?: Record<string, string> }): Promise<{ id: string }> {
-    throw new Error('终端 PTY 在 opencode-v2 引擎下暂不可用（请切换 mimocode 内核）')
+    throw new Error('终端 PTY 在当前内核（opencode-v2）下不可用')
   }
 
   connectPty(_ptyID: string): WebSocket {
-    throw new Error('终端 PTY 在 opencode-v2 引擎下暂不可用（请切换 mimocode 内核）')
+    throw new Error('终端 PTY 在当前内核（opencode-v2）下不可用')
   }
 
   async deletePty(_ptyID: string): Promise<void> {
-    throw new Error('终端 PTY 在 opencode-v2 引擎下暂不可用（请切换 mimocode 内核）')
+    throw new Error('终端 PTY 在当前内核（opencode-v2）下不可用')
   }
 
   // === Auth API ===

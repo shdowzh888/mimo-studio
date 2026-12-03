@@ -4,16 +4,19 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // mock 掉所有外部依赖
-vi.mock('@/lib/mimoClient', () => ({
-  mimoClient: {
-    isConnected: false,
-    connect: vi.fn(),
-    on: vi.fn(() => () => {}),
-    listSessions: vi.fn(() => Promise.resolve([])),
-    createSession: vi.fn(() => Promise.resolve({ id: 'test-session', title: 'test', time: { updated: 0 } })),
-    sendMessage: vi.fn(() => Promise.resolve()),
-    setAuth: vi.fn(() => Promise.resolve()),
-  },
+// 内核：chatStore/chatFlow 走 getEngine()。此前这里 mock 的是已删除的 mimoClient，
+// 断言恒真、agent 路径零覆盖 —— 现在 mock 真内核，agent 分支才测得到
+const engineMock = vi.hoisted(() => ({
+  isConnected: false,
+  createSession: vi.fn(() => Promise.resolve({ id: 'sess-1', title: 't', time: { updated: 0 } })),
+  sendMessage: vi.fn(() => Promise.resolve()),
+  setAuth: vi.fn(() => Promise.resolve()),
+  on: vi.fn(() => () => {}),
+  onConnectionChange: vi.fn(() => () => {}),
+}))
+
+vi.mock('@/lib/engine', () => ({
+  getEngine: () => engineMock,
 }))
 
 vi.mock('@/lib/directChat', () => ({
@@ -26,8 +29,6 @@ vi.mock('@/lib/ipc', () => ({
   getAPI: vi.fn(() => ({
     settings: { get: vi.fn(() => Promise.resolve(null)), set: vi.fn(() => Promise.resolve()) },
     secret: { getApiKey: vi.fn(() => Promise.resolve('test-key')), setApiKey: vi.fn(() => Promise.resolve()), deleteApiKey: vi.fn(() => Promise.resolve()), listApiKeyProviders: vi.fn(() => Promise.resolve(['openai'])), isEncryptionAvailable: vi.fn(() => Promise.resolve(true)) },
-    mimo: { startServer: vi.fn(() => Promise.resolve({ port: 0, password: '' })), stopServer: vi.fn(), serverStatus: vi.fn(() => Promise.resolve({ running: false, port: 0, password: '', mode: 'unknown' })), detect: vi.fn(() => Promise.resolve({ installed: false })), install: vi.fn(), onInstallProgress: vi.fn(() => () => {}), onStatus: vi.fn(() => () => {}) },
-    terminal: { create: vi.fn(), write: vi.fn(), onData: vi.fn(() => () => {}), onExit: vi.fn(() => () => {}), resize: vi.fn(), kill: vi.fn() },
     files: { readMemory: vi.fn(() => Promise.resolve(null)), writeMemory: vi.fn(), readSkills: vi.fn(() => Promise.resolve([])), readSkill: vi.fn(), writeSkill: vi.fn(), deleteSkill: vi.fn() },
     native: { openDirectory: vi.fn(), openFile: vi.fn(), showItemInFolder: vi.fn() },
   })),
@@ -87,5 +88,32 @@ describe('chatStore fallback 决策', () => {
     // 应该设置了错误状态
     const state = useChatStore.getState()
     expect(state.lastError).toBeTruthy()
+  })
+})
+
+describe('内核在线时的发送路径', () => {
+  beforeEach(() => {
+    useChatStore.setState({
+      serverState: { status: 'ready', port: 0, password: '', mode: 'opencode-v2' },
+      currentSessionID: 'sess-1',
+      currentProvider: 'openai',
+      currentModel: 'gpt-4o',
+      lastError: null,
+    })
+    engineMock.isConnected = true
+    engineMock.sendMessage.mockResolvedValue(undefined)
+  })
+
+  it('内核在线且发送成功 → 不走 directChat', async () => {
+    await useChatStore.getState().sendMessage('hi')
+    expect(engineMock.sendMessage).toHaveBeenCalled()
+    expect(directChat).not.toHaveBeenCalled()
+  })
+
+  it('内核在线但发送失败 → 消费错误，不自动降级', async () => {
+    engineMock.sendMessage.mockRejectedValueOnce(new Error('401 unauthorized'))
+    await useChatStore.getState().sendMessage('hi')
+    expect(directChat).not.toHaveBeenCalled()
+    expect(useChatStore.getState().lastError).toContain('发送失败')
   })
 })

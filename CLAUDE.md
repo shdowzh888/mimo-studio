@@ -4,7 +4,10 @@
 
 ## 项目是什么
 
-**MiMo Studio** —— [MiMo Code](https://github.com/XiaomiMiMo/MiMo-Code)（一个具备工具调用/文件操作/终端执行能力的 AI 编码 Agent）的跨平台 Electron 桌面客户端。把 Agent 引擎封装成开箱即用的 GUI，国内用户优先走本项目码云 release 下载 CLI（官方镜像不同步 release 附件）。
+**暇客（Xiake）** —— AI 编码 Agent 的跨平台 Electron 桌面工作站，**单内核 opencode-v2**：上游 [OpenCode](https://github.com/anomalyco/opencode) v2，`@opencode/sdk` 进程内宿主（主进程持 SDK，IPC 桥接渲染层），免 CLI 免下载开箱即用。
+
+- 2026-11-29 起产品只走 opencode 内核（用户决策：mimocode fork 已过时）。mimocode 引擎已从产品面移除（PTY 终端随之下线），凭据与模型参数统一写 `~/.config/opencode/opencode.jsonc`
+- 产品名自 v1.6.0 起由 MiMo Studio 改为暇客；`mimo-app://` 协议与 `~/.mimocode` 数据目录（DB/加密 Key）保持不变
 
 - 代码主仓库在 **Gitee**（`https://gitee.com/shdowzh/mimo-studio`，代码 + 国内下载源）；**发布仓在 GitHub `shdowzh888/mimo-studio`**（CI 构建 + Release + 自动更新 feed），旧镜像 `shdowzh/mimo-studio` 冻结在 v1.5.0。
 - 当前版本见 `package.json`；详细历史与架构决策见 `PROJECT.md`（63KB，很全）和 `UI-REDESIGN-PLAN.md`。
@@ -25,30 +28,39 @@ npm run test                  # vitest run
 npm run electron:build:win    # 构建对应平台安装包（:mac / :linux / :all）
 ```
 
+**构建下载超时**：electron-builder 拉 electron/NSIS 资源偶发 ETIMEDOUT（GitHub 边缘节点抖动），重试通常自愈；连续失败时切国内镜像：
+
+```bash
+ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/" \
+ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-builder-binaries/" \
+npm run electron:build:win
+```
+
 **改完代码的最低自检**：`npm run typecheck && npm run lint && npm run test`。这三个都不 block 构建（lint 多为 warn），但别让它们退化。
 
 ## 架构（必读）
 
-两层进程，**聊天流量不经过 IPC**：
+两层进程，v2 内核跑在**主进程内**（SDK 宿主），渲染层经 IPC 桥接：
 
 ```
 渲染进程 (React, src/)
-  ├─ views/        Chat / Terminal / Skills / Memory / MCP / Settings（非默认视图懒加载）
+  ├─ views/        Chat / Skills / Memory / MCP / Settings（非默认视图懒加载）
   ├─ stores/       Zustand：chatStore(状态) + chatFlow(业务编排) + sseHandlers(SSE 分发)
-  ├─ lib/mimoClient.ts   ← 直连 mimo serve 的 HTTP/SSE 客户端，不经主进程
-  ├─ lib/directChat.ts   ← mimo serve 离线时的纯文本降级
-  └─ lib/ipc.ts          ← 只用于原生能力（文件/设置/终端/窗口/secret）
+  ├─ lib/engine/   内核抽象：EngineClient 接口 + opencode-v2 实现（IPC 桥）
+  ├─ lib/directChat.ts   ← 内核离线时的纯文本降级
+  └─ lib/ipc.ts          ← 原生能力（文件/设置/窗口/secret/引擎桥）
         │  IPC
 主进程 (electron/, CommonJS .cjs)
-  ├─ main.cjs            窗口 / 自定义协议 / IPC / 自动更新
-  └─ services/           database / streaming / files / secret / mimoInstaller
+  ├─ main.cjs                 窗口 / 自定义协议 / IPC / 自动更新
+  ├─ services/opencodeHost.cjs  SDK 宿主生命周期 + 事件翻译 + 内核配置写盘
+  └─ services/                database / files / secret / opencodeHost
 ```
 
-### 三条发送路径（`src/stores/chatFlow.ts`）
+### 两条发送路径（`src/stores/chatFlow.ts`）
 
 `sendMessage` 按服务端状态分流：
-1. **Agent 模式** — mimo serve 在线，走 `mimoClient`，完整工具调用能力
-2. **Fallback** — serve 离线，走 `directChat`，会话 ID 带 `ephemeral-` 前缀（刷新即丢，不入 DB）
+1. **Agent 模式** — v2 宿主在线，走 `getEngine()`，完整工具调用能力
+2. **Fallback** — 宿主不可用时走 `directChat`，会话 ID 带 `ephemeral-` 前缀（刷新即丢，不入 DB）
 3. 错误消费后**不要**自动降级，避免重复副作用
 
 ### 状态机（`src/stores/chatStore.ts`）
@@ -81,11 +93,11 @@ npm run electron:build:win    # 构建对应平台安装包（:mac / :linux / :a
 
 2. **API Key 存储迁移** — 老版本明文存 `settings.apiKeys`，现在走 `safeStorage` 加密（`electron/services/secret.cjs`），落在另一个键上。**渲染端别再读 `settings:get('apiKeys')`**，会拿到空。`secret.migrateLegacyIfNeeded()` 在 app ready 后调用，别删。
 
-3. **窗口生命周期** — `mainWindow.on('close')` 拦截关闭、弹确认框、调 `cleanupAll()`（杀终端子进程 + 停 mimo serve + Windows taskkill 残留 + 关 DB）。任何新增的子进程/连接都要在 `cleanupAll()` 里加清理，否则退出后留僵尸进程。
+3. **窗口生命周期** — `mainWindow.on('close')` 拦截关闭、弹确认框、调 `cleanupAll()`（杀终端子进程 + 停遗留 mimo serve + 停 OpenCode 宿主 + 关 DB）。任何新增的子进程/连接都要在 `cleanupAll()` 里加清理，否则退出后留僵尸进程。
 
 4. **退出确认框**是产品决策，别改成静默退出。
 
-5. **MiMo CLI 不内置进安装包**（体积超码云 100MB 限制），用户首次启动按 Gitee → GitHub → npm 顺序自动下载。别把 CLI 二进制 commit 进仓库。
+5. **MiMo CLI 已彻底退出** — v1.7 起单内核 opencode-v2。`mimoInstaller.cjs` / `streaming.cjs` / `mimoClient.ts` / `TerminalView` 以及 `mimo:*`、`terminal:*` IPC 已全部删除，启动不再检测/下载 MiMo CLI。别恢复自动安装，也别把 CLI 二进制 commit 进仓库。
 
 6. **文件日志 `mimo-debug.log`** 写在 exe 同目录，打包后用户看不到控制台，靠它排查。主进程关键路径用 `debugLog`/`debugError`，别用裸 `console.log`。
 

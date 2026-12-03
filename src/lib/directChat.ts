@@ -1,4 +1,4 @@
-// Direct Chat — 直连 Provider API (mimo serve 不可用时的 Fallback)
+// Direct Chat — 直连 Provider API (内核不可用时的 Fallback)
 // 支持 OpenAI 兼容 API 和 Anthropic API 的流式调用
 // 无 Agent 能力（无工具调用/权限/文件Diff），但保证基础聊天可用
 
@@ -41,7 +41,7 @@ async function loadApiKeys(): Promise<Record<string, string>> {
 }
 
 /**
- * 获取默认 Provider（优先级：mimo-free > openai > 第一个自定义）
+ * 获取默认 Provider（优先级：openai > anthropic > 第一个启用的自定义）
  */
 export async function getDefaultProvider(): Promise<{ providerId: string; modelId: string } | null> {
   const keys = await loadApiKeys()

@@ -44,7 +44,7 @@ npm run electron:build:win
 
 ```
 渲染进程 (React, src/)
-  ├─ views/        Chat / Skills / Memory / MCP / Settings（非默认视图懒加载；Terminal 已下线）
+  ├─ views/        Chat / Skills / Memory / MCP / Settings（非默认视图懒加载）
   ├─ stores/       Zustand：chatStore(状态) + chatFlow(业务编排) + sseHandlers(SSE 分发)
   ├─ lib/engine/   内核抽象：EngineClient 接口 + opencode-v2 实现（IPC 桥）
   ├─ lib/directChat.ts   ← 内核离线时的纯文本降级
@@ -53,7 +53,7 @@ npm run electron:build:win
 主进程 (electron/, CommonJS .cjs)
   ├─ main.cjs                 窗口 / 自定义协议 / IPC / 自动更新
   ├─ services/opencodeHost.cjs  SDK 宿主生命周期 + 事件翻译 + 内核配置写盘
-  └─ services/                database / streaming / files / secret
+  └─ services/                database / files / secret / opencodeHost
 ```
 
 ### 两条发送路径（`src/stores/chatFlow.ts`）
@@ -93,11 +93,11 @@ npm run electron:build:win
 
 2. **API Key 存储迁移** — 老版本明文存 `settings.apiKeys`，现在走 `safeStorage` 加密（`electron/services/secret.cjs`），落在另一个键上。**渲染端别再读 `settings:get('apiKeys')`**，会拿到空。`secret.migrateLegacyIfNeeded()` 在 app ready 后调用，别删。
 
-3. **窗口生命周期** — `mainWindow.on('close')` 拦截关闭、弹确认框、调 `cleanupAll()`（杀终端子进程 + 停 mimo serve + Windows taskkill 残留 + 关 DB）。任何新增的子进程/连接都要在 `cleanupAll()` 里加清理，否则退出后留僵尸进程。
+3. **窗口生命周期** — `mainWindow.on('close')` 拦截关闭、弹确认框、调 `cleanupAll()`（杀终端子进程 + 停遗留 mimo serve + 停 OpenCode 宿主 + 关 DB）。任何新增的子进程/连接都要在 `cleanupAll()` 里加清理，否则退出后留僵尸进程。
 
 4. **退出确认框**是产品决策，别改成静默退出。
 
-5. **MiMo CLI 不内置进安装包**（体积超码云 100MB 限制），用户首次启动按 Gitee → GitHub → npm 顺序自动下载。别把 CLI 二进制 commit 进仓库。
+5. **MiMo CLI 已彻底退出** — v1.7 起单内核 opencode-v2。`mimoInstaller.cjs` / `streaming.cjs` / `mimoClient.ts` / `TerminalView` 以及 `mimo:*`、`terminal:*` IPC 已全部删除，启动不再检测/下载 MiMo CLI。别恢复自动安装，也别把 CLI 二进制 commit 进仓库。
 
 6. **文件日志 `mimo-debug.log`** 写在 exe 同目录，打包后用户看不到控制台，靠它排查。主进程关键路径用 `debugLog`/`debugError`，别用裸 `console.log`。
 

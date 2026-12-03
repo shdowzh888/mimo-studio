@@ -461,7 +461,7 @@ function register() {
 
   ipcMain.handle('engine:session:prompt', async (_e, args) => {
     if (!host) throw new Error('host not running')
-    const { sessionID, text, model } = args ?? {}
+    const { sessionID, text, files, model } = args ?? {}
     // v2 的模型选择在会话上（prompt 不带 model 参数）——模型变化时先 switchModel。
     // switchModel 的 model 形状 = { providerID, id }（实测探针确认，modelID 键名会报 Missing key）
     if (model?.providerID && model?.modelID) {
@@ -471,7 +471,8 @@ function register() {
         debugLog(`[engine] switchModel fallback (${e.message})`)
       }
     }
-    const r = await host.session.prompt({ sessionID, text })
+    // files 直传 SDK（PromptInput.files：{ uri, name? }，uri 支持 file: / data: URL，单个上限 20MB）
+    const r = await host.session.prompt(files?.length ? { sessionID, text, files } : { sessionID, text })
     return r.data ?? r
   })
 

@@ -1,4 +1,4 @@
-// chatFlow.ts — sendMessage 的三条路径编排
+// chatFlow.ts — sendMessage 的两条路径编排（内核 Agent / 直连 fallback）
 // 从 chatStore 抽出，store 只管状态，这里管业务流程
 
 import { getEngine } from '@/lib/engine'
@@ -32,7 +32,7 @@ export interface ChatFlowDeps {
   loadSessions: () => Promise<void>
 }
 
-// ── 路径 1：Agent 模式（mimo serve 在线） ──
+// ── 路径 1：Agent 模式（opencode-v2 内核在线） ──
 
 async function sendViaAgent(text: string, attachments: DraftAttachment[], deps: ChatFlowDeps): Promise<boolean> {
   const state = deps.get()
@@ -117,8 +117,13 @@ async function sendViaAgent(text: string, attachments: DraftAttachment[], deps: 
     await getEngine().sendMessage(sessionID, parts, opts)
     return true // 成功
   } catch (err) {
-    console.warn('[chatFlow] Server send failed, falling back to directChat:', err)
-    return false // 走 fallback
+    // 发送失败按「错误已消费」处理，不再自动降级到 directChat —— 请求可能已经发出，
+    // 降级会重复发送、偷换 provider/model 并丢掉附件（见 AGENTS.md 发送路径约定）
+    const raw = err instanceof Error ? err.message : String(err)
+    const hasImage = attachments.some((a) => a.kind === 'image')
+    const friendly = formatTranslatedError(translateModelError(raw, { hasImage }))
+    deps.set({ lastError: `发送失败：${friendly}（可稍后重试，或在「设置 → Provider」检查 API Key / 切换模型）` })
+    return true
   }
 }
 
@@ -136,7 +141,7 @@ async function sendViaDirectChat(
   // fallback 是纯文本路径，不支持多模态文件 part：附件丢弃并提示，若有文本则继续发文本
   if (attachments.length > 0) {
     deps.set({
-      lastError: '附件需 MiMo 服务在线时发送，当前为直连 fallback 模式，附件已忽略。请确保服务已启动后重试。',
+      lastError: '附件需内核在线时发送，当前为直连 fallback 模式，附件已忽略。请待内核就绪后重试。',
     })
   }
 
@@ -169,7 +174,7 @@ async function sendViaDirectChat(
       providerId = dp.providerId
       modelId = dp.modelId
     } else {
-      deps.set({ lastError: '未检测到可用的 AI Provider，请在设置中配置 API Key 或安装 MiMo CLI' })
+      deps.set({ lastError: '未检测到可用的 AI Provider，请在设置中配置 API Key' })
       return
     }
   }

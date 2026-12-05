@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" /></a>
-  <a href="https://gitee.com/shdowzh/mimo-studio/releases"><img src="https://img.shields.io/badge/release-v1.7.1-green.svg" /></a>
+  <a href="https://gitee.com/shdowzh/mimo-studio/releases"><img src="https://img.shields.io/badge/release-v1.7.2-green.svg" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg" />
 </p>
 
@@ -122,14 +122,14 @@
 > **码云**（国内快）：单文件 ≤100MB 的制品；**GitHub**（全量）：含 DMG / AppImage / deb 等大文件。
 > **码云只保留最新版** —— 码云附件总配额仅 1GB，发新版时旧 release 会被自动清理腾空间；**历史版本请用 GitHub Releases**（永久保留）。
 
-| 平台 | 制品（v1.7.1） |
+| 平台 | 制品（v1.7.2） |
 |------|------|
-| 🪟 **Windows** (x64) | [⬇ Xiake-Setup-1.7.1-win-x64.exe](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.1/Xiake-Setup-1.7.1-win-x64.exe) (~151MB) |
-| 🐧 **Linux** (x64) | [tar.xz](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.1/Xiake-1.7.1-linux-x64.tar.xz) (~117MB) / [deb](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.1/Xiake-1.7.1-linux-amd64.deb) (~142MB) / [AppImage](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.1/Xiake-1.7.1-linux-x86_64.AppImage) (~188MB) |
-| 🍎 **macOS** (Apple Silicon) | [tar.xz](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.1/Xiake-1.7.1-mac-arm64.tar.xz) (~106MB) / [DMG](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.1/Xiake-1.7.1-mac-arm64.dmg) (~176MB) |
-| 🍎 **macOS** (Intel) | [tar.xz](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.1/Xiake-1.7.1-mac-x64.tar.xz) (~112MB) / [DMG](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.1/Xiake-1.7.1-mac-x64.dmg) (~180MB) |
+| 🪟 **Windows** (x64) | [⬇ Xiake-Setup-1.7.2-win-x64.exe](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.2/Xiake-Setup-1.7.2-win-x64.exe) (~104MB) |
+| 🐧 **Linux** (x64) | [tar.xz](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.2/Xiake-1.7.2-linux-x64.tar.xz) (~87MB) / [deb](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.2/Xiake-1.7.2-linux-amd64.deb) (~100MB) / [AppImage](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.2/Xiake-1.7.2-linux-x86_64.AppImage) (~124MB) |
+| 🍎 **macOS** (Apple Silicon) | [tar.xz](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.2/Xiake-1.7.2-mac-arm64.tar.xz) (~79MB) / [DMG](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.2/Xiake-1.7.2-mac-arm64.dmg) (~118MB) |
+| 🍎 **macOS** (Intel) | [tar.xz](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.2/Xiake-1.7.2-mac-x64.tar.xz) (~87MB) / [DMG](https://github.com/shdowzh888/mimo-studio/releases/download/v1.7.2/Xiake-1.7.2-mac-x64.dmg) (~122MB) |
 
-> ⚠️ **v1.7.1 没有码云安装包**：这一版全部制品都超过码云单文件 100MB 限制（exe 151MB / tar.xz 105–117MB / deb 142MB / AppImage 188MB / DMG 176–180MB），[码云 release](https://gitee.com/shdowzh/mimo-studio/releases) 只保留源码归档。请从 GitHub 下载。
+> ⚠️ **v1.7.2 暂无码云安装包**：发版 CI 向码云上传大文件持续超时，[码云 release](https://gitee.com/shdowzh/mimo-studio/releases) 目前只有源码归档，请从 GitHub 下载。另外 Windows 安装包（约 104MB）本身超过码云单文件 100MB 上限，即使补传也只会在 GitHub 提供。
 
 > **历史版本**：码云只保留最新版，旧版本请到 [GitHub Releases](https://github.com/shdowzh888/mimo-studio/releases) 下载（永久保留）。<br>
 > **macOS 用户**：首次打开提示"无法验证开发者"→ 系统设置 → 隐私与安全性 → 仍要打开。

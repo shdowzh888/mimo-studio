@@ -39,11 +39,11 @@ export interface ElectronAPI {
     skills: () => Promise<any[]>
     providers: () => Promise<any[]>
     permissionReply: (args: { sessionID: string; requestID: string; reply: string; message?: string }) => Promise<{ ok: boolean }>
-    setAuth: (providerID: string, apiKey: string) => Promise<{ ok: boolean }>
+    setAuth: (providerID: string, apiKey: string) => Promise<{ ok: boolean; error?: string }>
     syncConfig: (payload: {
       params: Record<string, { baseURL?: string; temperature?: number; maxTokens?: number }>
       modelsByProvider?: Record<string, string[]>
-    }) => Promise<{ ok: boolean }>
+    }) => Promise<{ ok: boolean; error?: string }>
     // MCP 服务器：读写 opencode.jsonc 的 mcp 字段（主进程内保留 headers / environment，不下发）
     mcpList: () => Promise<{
       ok: boolean

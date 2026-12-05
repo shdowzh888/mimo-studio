@@ -30,6 +30,13 @@ function formatToolName(toolName?: string): string {
     .replace(/\b\w/g, c => c.toUpperCase())
 }
 
+/** 内核给的工具输出 / 错误可能是结构化对象：统一转成文本再渲染，字符串原样 */
+function toText(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (value === undefined || value === null) return ''
+  return JSON.stringify(value, null, 2)
+}
+
 /** 从 tool input 中提取关键信息做摘要 */
 function getInputSummary(state: ToolState): string {
   const input = (state as any).input
@@ -48,10 +55,14 @@ export default function ToolCallCard({ part }: ToolCallCardProps) {
   const state = part.state
   const summary = getInputSummary(state)
 
-  // 计算耗时
-  const duration = (state.status === 'completed' || state.status === 'error') && (state as any).time
-    ? Math.round(((state as any).time.end - (state as any).time.start) / 1000)
-    : null
+  // 计算耗时（内核给的时间不是数字时就不显示，别渲染出 NaN）
+  const t = (state as any).time
+  const rawDuration = (state.status === 'completed' || state.status === 'error') && t
+    ? Math.round((Number(t.end) - Number(t.start)) / 1000)
+    : NaN
+  const duration = Number.isFinite(rawDuration) ? rawDuration : null
+  const output = toText((state as any).output)
+  const errorText = toText((state as any).error)
 
   return (
     <div className="rounded-md border border-mc-border-subtle bg-mc-surface/40 overflow-hidden">
@@ -102,13 +113,13 @@ export default function ToolCallCard({ part }: ToolCallCardProps) {
           )}
 
           {/* 输出 — completed */}
-          {state.status === 'completed' && state.output && (
+          {state.status === 'completed' && output && (
             <div>
               <div className="text-2xs text-mc-text-muted mb-1">输出</div>
               <pre className="text-2xs text-mc-text bg-mc-bg rounded p-2 overflow-x-auto max-h-[300px] overflow-y-auto font-mono leading-relaxed whitespace-pre-wrap">
-                {state.output.length > 2000
-                  ? state.output.slice(0, 2000) + '\n... (截断)'
-                  : state.output}
+                {output.length > 2000
+                  ? output.slice(0, 2000) + '\n... (截断)'
+                  : output}
               </pre>
             </div>
           )}
@@ -118,7 +129,7 @@ export default function ToolCallCard({ part }: ToolCallCardProps) {
             <div>
               <div className="text-2xs text-mc-error mb-1">错误</div>
               <pre className="text-2xs text-mc-error bg-mc-bg rounded p-2 overflow-x-auto font-mono leading-relaxed">
-                {state.error}
+                {errorText}
               </pre>
             </div>
           )}

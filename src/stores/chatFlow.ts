@@ -106,6 +106,10 @@ async function sendViaAgent(text: string, attachments: DraftAttachment[], deps: 
     }
   }
 
+  // 发出去就置忙：内核从收下消息到开始执行有两三秒，这期间界面要是还能发送，连按两次就是两条消息。
+  // 忙态随后由内核的 execution.started 事件兜底，收尾由引擎的 session.idle 恢复
+  deps.set((s) => ({ sessionStatus: { ...s.sessionStatus, [sessionID!]: { type: 'busy' as const } } }))
+
   try {
     console.log('[chatFlow] sendViaAgent', {
       sessionID,
@@ -122,7 +126,11 @@ async function sendViaAgent(text: string, attachments: DraftAttachment[], deps: 
     const raw = err instanceof Error ? err.message : String(err)
     const hasImage = attachments.some((a) => a.kind === 'image')
     const friendly = formatTranslatedError(translateModelError(raw, { hasImage }))
-    deps.set({ lastError: `发送失败：${friendly}（可稍后重试，或在「设置 → Provider」检查 API Key / 切换模型）` })
+    deps.set((s) => ({
+      lastError: `发送失败：${friendly}（可稍后重试，或在「设置 → Provider」检查 API Key / 切换模型）`,
+      // 消息没发出去，这一轮不会有收尾事件，忙态在这里恢复
+      sessionStatus: { ...s.sessionStatus, [sessionID!]: { type: 'idle' as const } },
+    }))
     return true
   }
 }

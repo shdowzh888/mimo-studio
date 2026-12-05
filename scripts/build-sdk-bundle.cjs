@@ -2,10 +2,12 @@
 //
 // 为什么不直接动态 import SDK：
 // 1. SDK 是 ESM-only，Electron 主进程（CJS + asar）动态 import asar 内 ESM 有已知缺陷
-// 2. SDK 产线用了较新 V8 语法 + Node 24 的 API（node:sqlite.backup / node:module.registerHooks 等），
-//    Electron 35（Chromium 134 / Node 22）解析与提供能力都不够
-// esbuild 打包成单文件 + 语法降级（target node20）+ 内置兼容垫片，一起解决；
+// 2. SDK 产线用了较新 V8 语法，esbuild 打包成单文件并做语法降级（target node20）
 // 产物放 opencode-dist（已配置 asarUnpack），宿主从真实文件系统绝对路径加载
+//
+// SDK 用到的 Node 新 API（node:sqlite 的 backup、node:module 的 registerHooks）在当前运行时
+// （Electron 45 / Node 24）已原生提供，bundle 里是真实的 ESM import，不需要内置模块垫片
+// （垫片是 Electron 35 / Node 22 时代的过渡方案，已随运行时升级移除）
 //
 // 原生/不可用模块用 stub 插件顶替（宿主用不到对应功能，用到时也会得到可理解的错误）
 
@@ -26,10 +28,6 @@ const STUBBED = [
   '@lydell/node-pty',
   '@anthropic-ai/claude-agent-sdk',
 ]
-
-// 这些 Node 内置模块在 Electron 35 的 Node 22 里缺少 SDK 用到的导出，
-// 统一垫片：有真实导出就转发，没有的用抛错兜底（对应功能不可用但不崩）
-const SHIMMED_NODE_MODULES = ['node:sqlite', 'node:module']
 
 const IMPORT_RE = /import\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/g
 const SCAN_EXT = /\.(js|mjs|cjs)$/
@@ -94,31 +92,6 @@ const stubPlugin = {
       const names = [...(namesByPkg[pkgKey ?? ''] ?? [])]
       const lines = [`// stub: ${args.path}（原生模块，嵌入宿主不提供）`, 'export default {}']
       if (names.length) lines.push(`export let ${names.join(', ')}`)
-      return { contents: lines.join('\n') + '\n', loader: 'js' }
-    })
-  },
-}
-
-const builtinShimPlugin = {
-  name: 'node-builtin-shim',
-  setup(build) {
-    const filter = new RegExp(
-      '^(' + SHIMMED_NODE_MODULES.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')$',
-    )
-    build.onResolve({ filter }, (args) => ({ path: args.path, namespace: 'builtin-shim' }))
-    build.onLoad({ filter: /.*/, namespace: 'builtin-shim' }, (args) => {
-      const mod = args.path
-      const names = collectNamedImports((spec) => spec === mod, SCAN_EXT)
-      // 走 banner 注入的真实 require —— 不经过本插件，拿到的才是真模块
-      // （import * as real 会被 esbuild 解析成垫片自身，形成自引用）
-      const lines = [`const real = require(${JSON.stringify(mod)})`, 'export default real']
-      for (const n of names) {
-        if (n === 'default') continue
-        lines.push(`export const ${n} = real.${n}`)
-      }
-      console.log(
-        `[build-sdk-bundle] 垫片 ${mod}: 扫描到 ${names.length} 个具名导入，全部经 real.* 转发（缺失导出运行时抛错）`,
-      )
       return { contents: lines.join('\n') + '\n', loader: 'js' }
     })
   },

@@ -59,7 +59,7 @@ export default function ChatStatusBar({ hasMessages }: ChatStatusBarProps) {
       return {
         tone: 'info',
         icon: <Loader2 size={12} className="animate-spin" />,
-        text: '正在初始化 MiMo 服务…',
+        text: '正在初始化内核…',
       }
     }
     // 离线模式：只在已开始对话时提示一次

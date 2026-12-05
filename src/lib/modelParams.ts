@@ -51,7 +51,8 @@ export async function saveModelParams(map: ModelParamsMap, modelsByProvider?: Re
   if (!isElectron()) return
   await getAPI().settings.set('modelParams', JSON.stringify(map))
   // 主进程合并进 opencode.jsonc 并重启宿主使其生效
-  await getAPI().engine.syncConfig({ params: map, modelsByProvider })
+  const r = await getAPI().engine.syncConfig({ params: map, modelsByProvider })
+  if (!r.ok) throw new Error(r.error || '内核配置同步失败')
   // 宿主重启完成后重标连接状态（connect 复用已运行的宿主，不会再次重启）
   try { getEngine().connect({}) } catch {}
 }

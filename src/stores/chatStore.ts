@@ -174,7 +174,7 @@ function pollUntilReady(get: () => ChatState, set: (partial: Partial<ChatState>)
       set({
         serverState: {
           status: 'error',
-          error: '初始化超时 — MiMo 服务未能在 30 秒内就绪，请检查网络连接后重试',
+          error: '初始化超时 — 内核未能在 30 秒内就绪，请重试',
           ...cur,
         },
       })
@@ -326,6 +326,15 @@ export const useChatStore = create<ChatState>()((set, get) => ({
         set((s) => ({
           sessionStatus: { ...s.sessionStatus, [state.currentSessionID!]: { type: 'idle' } },
         }))
+        // Agent 模式下 AbortController 只是个占位，真正在跑的是内核 —— 必须让内核也停下，
+        // 否则界面已经空闲、内核还在继续执行并继续往会话里写内容
+        if (selectors.isAgentMode(state)) {
+          try {
+            await getEngine().abortSession(state.currentSessionID)
+          } catch (err) {
+            console.error('abortSession (kernel) error:', err)
+          }
+        }
       }
       return
     }

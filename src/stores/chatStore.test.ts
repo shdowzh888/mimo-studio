@@ -10,6 +10,7 @@ const engineMock = vi.hoisted(() => ({
   isConnected: false,
   createSession: vi.fn(() => Promise.resolve({ id: 'sess-1', title: 't', time: { updated: 0 } })),
   sendMessage: vi.fn(() => Promise.resolve()),
+  abortSession: vi.fn(() => Promise.resolve()),
   setAuth: vi.fn(() => Promise.resolve()),
   on: vi.fn(() => () => {}),
   onConnectionChange: vi.fn(() => () => {}),
@@ -93,6 +94,7 @@ describe('chatStore fallback 决策', () => {
 
 describe('内核在线时的发送路径', () => {
   beforeEach(() => {
+    vi.clearAllMocks()
     useChatStore.setState({
       serverState: { status: 'ready', port: 0, password: '', mode: 'opencode-v2' },
       currentSessionID: 'sess-1',
@@ -115,5 +117,91 @@ describe('内核在线时的发送路径', () => {
     await useChatStore.getState().sendMessage('hi')
     expect(directChat).not.toHaveBeenCalled()
     expect(useChatStore.getState().lastError).toContain('发送失败')
+  })
+
+  // 让引擎的发送挂起，模拟一轮还在跑的对话
+  function pendingSend() {
+    let release: () => void = () => {}
+    engineMock.sendMessage.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve
+        }),
+    )
+    const sending = useChatStore.getState().sendMessage('hi')
+    return { sending, release: () => release() }
+  }
+
+  it('发送后立刻置忙（出停止按钮、禁用发送），内核收尾事件到达前保持忙态', async () => {
+    const { sending, release } = pendingSend()
+    await vi.waitFor(() => expect(engineMock.sendMessage).toHaveBeenCalled())
+    expect(useChatStore.getState().sessionStatus['sess-1']).toEqual({ type: 'busy' })
+
+    release()
+    await sending
+    expect(useChatStore.getState().sessionStatus['sess-1']).toEqual({ type: 'busy' })
+  })
+
+  it('发送失败 → 忙态恢复空闲', async () => {
+    engineMock.sendMessage.mockRejectedValueOnce(new Error('boom'))
+    await useChatStore.getState().sendMessage('hi')
+    expect(useChatStore.getState().sessionStatus['sess-1']).toEqual({ type: 'idle' })
+  })
+
+  it('停止：Agent 模式下通知内核中断并置空闲', async () => {
+    const { sending, release } = pendingSend()
+    await vi.waitFor(() => expect(engineMock.sendMessage).toHaveBeenCalled())
+
+    await useChatStore.getState().abortSession()
+    expect(engineMock.abortSession).toHaveBeenCalledWith('sess-1')
+    expect(useChatStore.getState().sessionStatus['sess-1']).toEqual({ type: 'idle' })
+
+    release()
+    await sending
+  })
+
+  it('停止：内核中断失败也不影响界面置空闲', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    engineMock.abortSession.mockRejectedValueOnce(new Error('kernel gone'))
+    const { sending, release } = pendingSend()
+    await vi.waitFor(() => expect(engineMock.sendMessage).toHaveBeenCalled())
+
+    await useChatStore.getState().abortSession()
+    expect(useChatStore.getState().sessionStatus['sess-1']).toEqual({ type: 'idle' })
+
+    release()
+    await sending
+  })
+})
+
+describe('直连 fallback 模式下的停止', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useChatStore.setState({
+      serverState: { status: 'disconnected' },
+      currentSessionID: null,
+      currentProvider: 'openai',
+      currentModel: 'gpt-4o',
+      lastError: null,
+    })
+    engineMock.isConnected = false
+  })
+
+  it('只中止本地请求，不去调内核', async () => {
+    let release: () => void = () => {}
+    vi.mocked(directChat).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(undefined as never)
+        }),
+    )
+    const sending = useChatStore.getState().sendMessage('hi')
+    await vi.waitFor(() => expect(directChat).toHaveBeenCalled())
+
+    await useChatStore.getState().abortSession()
+    expect(engineMock.abortSession).not.toHaveBeenCalled()
+
+    release()
+    await sending
   })
 })

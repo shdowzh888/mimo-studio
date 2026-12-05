@@ -1,0 +1,366 @@
+// opencodev2 引擎适配器单测：轮询收尾判定（假计时器）+ v2 消息映射（纯函数）
+// IPC 整体 mock：只验证适配器自己的逻辑，不碰真实内核
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+
+// 引擎事件回调收到的事件载荷（测试里用到的最小形状）
+interface Ev {
+  type: string
+  properties?: Record<string, unknown>
+}
+type Handler = (payload: Ev) => void
+const partType = (p: Ev) => (p.properties as { part: { type: string } }).part.type
+
+const h = vi.hoisted(() => {
+  const state = {
+    pushEvent: null as null | ((payload: Ev) => void),
+    messages: [] as Record<string, unknown>[],
+    promptFails: false,
+  }
+  const api = {
+    ensureHost: vi.fn(async () => ({ ok: true })),
+    sessionPrompt: vi.fn(async () => {
+      if (state.promptFails) throw new Error('prompt rejected')
+      return {}
+    }),
+    sessionMessages: vi.fn(async () => state.messages),
+    setAuth: vi.fn(async () => ({ ok: true })),
+    onEvent: vi.fn((cb: (payload: Ev) => void) => {
+      state.pushEvent = cb
+      return () => {
+        state.pushEvent = null
+      }
+    }),
+  }
+  return { state, api }
+})
+
+vi.mock('@/lib/ipc', () => ({
+  isElectron: () => true,
+  getAPI: () => ({ engine: h.api }),
+}))
+
+import { OpencodeV2Engine } from './opencodev2'
+import { findTurnIdle, mapV2Message } from './v2message'
+import type { ToolPart } from '../mimoTypes'
+
+const S = 'ses_1'
+// 推进一拍（与 POLL_INTERVAL_MS 一致）
+const tick = () => vi.advanceTimersByTimeAsync(1500)
+// 内核消息行的最小形状；created 是 epoch 毫秒
+function msg(type: string, created: number, extra: Record<string, unknown> = {}) {
+  return { id: `${type}_${created}_${Math.random()}`, type, time: { created }, ...extra }
+}
+
+const TOOL_CALL = {
+  type: 'tool',
+  id: 'call_9',
+  name: 'bash',
+  executed: true,
+  time: { start: 1000, end: 2500 },
+  state: { status: 'completed', input: { command: 'ls' }, content: [{ type: 'text', text: 'a.txt' }] },
+}
+
+let engine: OpencodeV2Engine
+let onIdle: ReturnType<typeof vi.fn<Handler>>
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  h.state.messages = []
+  h.state.promptFails = false
+  h.api.sessionMessages.mockClear()
+  h.api.sessionPrompt.mockClear()
+  engine = new OpencodeV2Engine()
+  engine.connect({})
+  onIdle = vi.fn<Handler>()
+  engine.on('session.idle', onIdle)
+})
+
+afterEach(() => {
+  engine.disconnect()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe('轮询收尾', () => {
+  it('新会话：轮询到本轮的 idle 行才收尾，之后不再拉取', async () => {
+    const sentAt = Date.now()
+    const onPart = vi.fn()
+    engine.on('message.part.updated', onPart)
+    await engine.sendMessage(S, [{ type: 'text', text: 'hi' }])
+    await tick()
+    expect(h.api.sessionMessages).toHaveBeenCalledTimes(1)
+    expect(onIdle).not.toHaveBeenCalled()
+
+    h.state.messages = [
+      msg('user', sentAt - 1, { text: 'hi' }),
+      msg('assistant', sentAt + 100, { content: [{ type: 'text', text: 'ok' }] }),
+      msg('idle', sentAt + 900, { outcome: 'succeeded' }),
+    ]
+    await tick()
+    expect(onIdle).toHaveBeenCalledTimes(1)
+    expect(onPart).toHaveBeenCalledWith(
+      expect.objectContaining({
+        properties: expect.objectContaining({ part: expect.objectContaining({ type: 'text', text: 'ok' }) }),
+      }),
+      expect.anything(),
+    )
+
+    const calls = h.api.sessionMessages.mock.calls.length
+    await vi.advanceTimersByTimeAsync(1500 * 5)
+    expect(h.api.sessionMessages).toHaveBeenCalledTimes(calls)
+    expect(onIdle).toHaveBeenCalledTimes(1)
+  })
+
+  it('第二轮：上一轮遗留的 idle 行不会让轮询提前收尾', async () => {
+    const sentAt = Date.now()
+    // 内核每轮结束追加一条 idle 行且不清理：上一轮的那条还在列表里
+    h.state.messages = [
+      msg('user', sentAt - 9000, { text: 'q1' }),
+      msg('assistant', sentAt - 8000, { content: [{ type: 'text', text: 'a1' }] }),
+      msg('idle', sentAt - 7000, { outcome: 'succeeded' }),
+    ]
+    await engine.sendMessage(S, [{ type: 'text', text: 'q2' }])
+    await tick()
+    await tick()
+    await tick()
+    expect(onIdle).not.toHaveBeenCalled()
+    expect(h.api.sessionMessages).toHaveBeenCalledTimes(3)
+
+    h.state.messages = [
+      ...h.state.messages,
+      msg('user', sentAt + 10, { text: 'q2' }),
+      msg('assistant', sentAt + 500, { content: [{ type: 'text', text: 'a2' }] }),
+      msg('idle', sentAt + 1000, { outcome: 'succeeded' }),
+    ]
+    await tick()
+    expect(onIdle).toHaveBeenCalledTimes(1)
+  })
+
+  it('长任务：超过原先的 200 拍上限仍在轮询，直到本轮 idle 行出现', async () => {
+    const sentAt = Date.now()
+    await engine.sendMessage(S, [{ type: 'text', text: 'long task' }])
+    for (let i = 0; i < 210; i++) await tick()
+    expect(onIdle).not.toHaveBeenCalled()
+    expect(h.api.sessionMessages.mock.calls.length).toBeGreaterThan(200)
+
+    h.state.messages = [msg('idle', sentAt + 1, { outcome: 'succeeded' })]
+    await tick()
+    expect(onIdle).toHaveBeenCalledTimes(1)
+  })
+
+  it('收到 session.idle 事件：界面立刻置空闲，轮询再补拍几次后自己收尾', async () => {
+    await engine.sendMessage(S, [{ type: 'text', text: 'hi' }])
+    await tick()
+    h.state.pushEvent?.({ type: 'session.idle', properties: { sessionID: S } })
+    expect(onIdle).toHaveBeenCalledTimes(1)
+
+    await tick()
+    await tick()
+    await tick()
+    // 首拍 1 次 + 补拍 3 次；轮询自己收尾再派发一次 idle
+    expect(h.api.sessionMessages).toHaveBeenCalledTimes(4)
+    expect(onIdle).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(1500 * 5)
+    expect(h.api.sessionMessages).toHaveBeenCalledTimes(4)
+    expect(onIdle).toHaveBeenCalledTimes(2)
+  })
+
+  it('收到内核收尾信号但没落 idle 行（如权限被拒）：界面先不置空闲，补拍补齐内容后才收尾', async () => {
+    await engine.sendMessage(S, [{ type: 'text', text: 'hi' }])
+    await tick()
+    // 主进程把 session.execution.interrupted 翻译来的内部信号：没有 handler 订阅它
+    h.state.pushEvent?.({ type: 'session.turn.done', properties: { sessionID: S } })
+    expect(onIdle).not.toHaveBeenCalled()
+
+    await tick()
+    await tick()
+    expect(onIdle).not.toHaveBeenCalled()
+    await tick()
+    // 首拍 1 次 + 补拍 3 次；最后一段内容补齐后只派发一次 idle
+    expect(h.api.sessionMessages).toHaveBeenCalledTimes(4)
+    expect(onIdle).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(1500 * 5)
+    expect(h.api.sessionMessages).toHaveBeenCalledTimes(4)
+    expect(onIdle).toHaveBeenCalledTimes(1)
+  })
+
+  it('收尾信号属于别的会话：不影响本会话的轮询', async () => {
+    const sentAt = Date.now()
+    await engine.sendMessage(S, [{ type: 'text', text: 'hi' }])
+    await tick()
+    h.state.pushEvent?.({ type: 'session.turn.done', properties: { sessionID: 'ses_other' } })
+    await tick()
+    await tick()
+    await tick()
+    await tick()
+    expect(onIdle).not.toHaveBeenCalled()
+
+    h.state.messages = [msg('idle', sentAt + 1, { outcome: 'succeeded' })]
+    await tick()
+    expect(onIdle).toHaveBeenCalledTimes(1)
+  })
+
+  it('上一轮留下的收尾标记不会让下一轮提前结束', async () => {
+    const sentAt = Date.now()
+    await engine.sendMessage(S, [{ type: 'text', text: 'q1' }])
+    h.state.messages = [msg('idle', sentAt + 1, { outcome: 'succeeded' })]
+    await tick()
+    expect(onIdle).toHaveBeenCalledTimes(1)
+
+    h.state.messages = [...h.state.messages, msg('user', Date.now() + 1, { text: 'q2' })]
+    await engine.sendMessage(S, [{ type: 'text', text: 'q2' }])
+    await tick()
+    await tick()
+    await tick()
+    expect(onIdle).toHaveBeenCalledTimes(1)
+
+    h.state.messages = [...h.state.messages, msg('idle', Date.now() + 5, { outcome: 'succeeded' })]
+    await tick()
+    expect(onIdle).toHaveBeenCalledTimes(2)
+  })
+
+  it('发送失败：不启动轮询', async () => {
+    h.state.promptFails = true
+    await expect(engine.sendMessage(S, [{ type: 'text', text: 'hi' }])).rejects.toThrow('prompt rejected')
+    await vi.advanceTimersByTimeAsync(1500 * 3)
+    expect(h.api.sessionMessages).not.toHaveBeenCalled()
+  })
+
+  it('轮询回放带工具条目（实时工具卡片靠它），id 与加载历史的一致', async () => {
+    const sentAt = Date.now()
+    const onPart = vi.fn<Handler>()
+    engine.on('message.part.updated', onPart)
+    h.state.messages = [msg('assistant', sentAt + 100, { content: [{ type: 'text', text: 'checking' }, TOOL_CALL] })]
+    await engine.sendMessage(S, [{ type: 'text', text: 'hi' }])
+    await tick()
+    expect(onPart.mock.calls.map(([p]) => partType(p))).toEqual(['text', 'tool'])
+    const polledTool = (onPart.mock.calls[1][0].properties as { part: ToolPart }).part
+    expect(polledTool).toMatchObject({ id: 'tool-call_9', callID: 'call_9', state: { status: 'completed' } })
+
+    const history = await engine.getMessages(S)
+    expect(history[0].parts.map((p) => p.type)).toEqual(['text', 'tool'])
+    const tool = history[0].parts[1] as ToolPart
+    expect(tool).toMatchObject({
+      id: polledTool.id,
+      callID: 'call_9',
+      tool: 'bash',
+      messageID: history[0].info.id,
+      state: { status: 'completed', input: { command: 'ls' }, output: 'a.txt', time: { start: 1000, end: 2500 } },
+    })
+  })
+
+  it('工具条目从 running 到 completed：id 不变，按 id 覆盖不会出两张卡', async () => {
+    const sentAt = Date.now()
+    const onPart = vi.fn<Handler>()
+    engine.on('message.part.updated', onPart)
+    const running = {
+      id: 'msg_a',
+      type: 'assistant',
+      time: { created: sentAt + 100 },
+      content: [{ type: 'tool', id: 'call_9', name: 'shell', state: { status: 'running', input: { command: 'ls' } } }],
+    }
+    h.state.messages = [running]
+    await engine.sendMessage(S, [{ type: 'text', text: 'hi' }])
+    await tick()
+    const first = (onPart.mock.calls[0][0].properties as { part: ToolPart }).part
+    expect(first).toMatchObject({ type: 'tool', id: 'tool-call_9', state: { status: 'running', input: { command: 'ls' } } })
+
+    h.state.messages = [{ ...running, content: [TOOL_CALL] }]
+    await tick()
+    const second = (onPart.mock.calls[1][0].properties as { part: ToolPart }).part
+    expect(second.id).toBe(first.id)
+    expect(second).toMatchObject({ state: { status: 'completed', output: 'a.txt' } })
+  })
+})
+
+describe('findTurnIdle', () => {
+  it('只认发送之后创建的 idle 行；缺时间字段的行不算', () => {
+    // 真实用途里列表按时间正序，取到的是发送之后最早的那条
+    const list = [msg('idle', 100), msg('idle', 500), { type: 'idle' }, msg('idle', 900)]
+    expect(findTurnIdle(list, 400)?.time.created).toBe(500)
+    expect(findTurnIdle(list, 500)?.time.created).toBe(500)
+    expect(findTurnIdle(list, 900)?.time.created).toBe(900)
+    expect(findTurnIdle(list, 1000)).toBeUndefined()
+  })
+})
+
+describe('mapV2Message', () => {
+  const assistant = {
+    id: 'msg_1',
+    type: 'assistant',
+    time: { created: 5000, completed: 6000 },
+    agent: 'build',
+    model: { providerID: 'openai', id: 'gpt-4o' },
+    tokens: { total: 42 },
+    cost: 0,
+    content: [
+      { type: 'text', text: 'let me check' },
+      TOOL_CALL,
+      {
+        type: 'tool',
+        id: 'call_10',
+        name: 'read',
+        time: { start: 2600, end: 2700 },
+        state: { status: 'error', input: { filePath: 'x.txt' }, error: { name: 'ENOENT', message: 'no such file' } },
+      },
+      { type: 'reasoning', text: 'thinking...' },
+      { type: 'snapshot', id: 'snap' },
+    ],
+  }
+
+  it('按原顺序映射 text / reasoning / 工具，未知条目丢弃', () => {
+    const m = mapV2Message(assistant, S)!
+    expect(m.info).toMatchObject({ id: 'msg_1', sessionID: S, role: 'assistant', tokens: { total: 42 } })
+    expect(m.parts.map((p) => p.type)).toEqual(['text', 'tool', 'tool', 'reasoning'])
+    expect(m.parts[1]).toMatchObject({
+      type: 'tool',
+      id: 'tool-call_9',
+      tool: 'bash',
+      state: { status: 'completed', output: 'a.txt', input: { command: 'ls' } },
+    })
+    expect(m.parts[2]).toMatchObject({
+      type: 'tool',
+      id: 'tool-call_10',
+      tool: 'read',
+      state: { status: 'error', error: 'ENOENT: no such file', time: { start: 2600, end: 2700 } },
+    })
+    expect(m.parts[0]).toMatchObject({ type: 'text', text: 'let me check', id: 'msg_1-0', messageID: 'msg_1' })
+  })
+
+  it('非 user / assistant 行返回 null；user 的 text 直接成 text part；files 映射成 file part', () => {
+    expect(mapV2Message({ id: 'x', type: 'idle', time: { created: 1 } }, S)).toBeNull()
+    expect(mapV2Message({ id: 'x', type: 'model-switched' }, S)).toBeNull()
+    const user = mapV2Message(
+      {
+        id: 'u1',
+        type: 'user',
+        time: { created: 1 },
+        text: 'hello',
+        files: [
+          { mime: 'image/png', data: 'iVBORw0KGgo=', name: 'shot.png' },
+          { mime: 'application/pdf', source: { type: 'uri', uri: 'file:///tmp/a.pdf' }, name: 'a.pdf' },
+        ],
+      },
+      S,
+    )!
+    expect(user.parts.map((p) => p.type)).toEqual(['file', 'file', 'text'])
+    expect(user.parts[0]).toMatchObject({
+      type: 'file',
+      url: 'data:image/png;base64,iVBORw0KGgo=',
+      filename: 'shot.png',
+    })
+    expect(user.parts[1]).toMatchObject({ type: 'file', url: 'file:///tmp/a.pdf', mime: 'application/pdf' })
+  })
+
+  it('形状不认识的工具条目返回 null，不会渲染出空卡片', () => {
+    const m = mapV2Message(
+      { id: 'm', type: 'assistant', time: { created: 1 }, content: [{ type: 'tool', foo: 'bar' }] },
+      S,
+    )!
+    expect(m.parts).toEqual([])
+  })
+})

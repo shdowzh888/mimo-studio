@@ -90,7 +90,7 @@ function createWindow() {
       nodeIntegration: false,
       contextIsolation: true,
       preload: path.join(__dirname, 'preload.cjs'),
-      webSecurity: false,  // 允许 mimo-app:// → http://127.0.0.1 的跨域 SSE 连接
+      webSecurity: false,  // 关闭 CORS 校验：内核离线时 directChat 在渲染层直连各 Provider API（取舍说明见下方 CSP 注释）
     },
     backgroundColor: '#FAFAFA',
     // OpenClaw 风：
@@ -158,7 +158,7 @@ function createWindow() {
       cancelId: 1,
       title: '退出 暇客',
       message: '确定要退出 暇客 吗？',
-      detail: '退出后将关闭所有 Agent 任务和终端会话。',
+      detail: '退出后将关闭所有 Agent 任务。',
     })
 
     if (response === 1) return // 用户取消
@@ -368,7 +368,7 @@ app.whenReady().then(async () => {
   })
   debugLog('protocol handler registered')
 
-  debugLog('webSecurity disabled — CORS bypass for localhost SSE')
+  debugLog('webSecurity disabled — CORS bypass for renderer directChat (fallback mode)')
 
   // 关键初始化步骤包装 try-catch，失败时弹错误框而非静默崩溃
   try {

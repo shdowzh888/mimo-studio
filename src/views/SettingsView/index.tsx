@@ -214,7 +214,10 @@ function ProvidersTab() {
       try {
         const { getEngine } = await import('@/lib/engine')
         if (trimmed) { await getEngine().setAuth(id, trimmed) } else { await getEngine().removeAuth(id).catch(() => {}) }
-      } catch (e) { console.warn('[SettingsView] sync key to server failed:', e) }
+      } catch (e) {
+        console.warn('[SettingsView] sync key to server failed:', e)
+        useUIStore.getState().addToast(`API Key 未能同步到内核配置：${e instanceof Error ? e.message : String(e)}`, 'error')
+      }
     }
     setSaving(null)
     if (trimmed) {
@@ -249,7 +252,12 @@ function ProvidersTab() {
   const saveParams = async (id: string, patch: Partial<ProviderParams>) => {
     const next = { ...paramsMap, [id]: { ...paramsMap[id], ...patch } }
     setParamsMap(next)
-    try { await saveModelParams(next, collectModelsByProvider()) } catch (e) { console.warn('[SettingsView] save params failed:', e) }
+    try {
+      await saveModelParams(next, collectModelsByProvider())
+    } catch (e) {
+      console.warn('[SettingsView] save params failed:', e)
+      useUIStore.getState().addToast(`模型参数未能同步到内核配置：${e instanceof Error ? e.message : String(e)}`, 'error')
+    }
   }
 
   return (

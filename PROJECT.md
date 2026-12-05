@@ -1160,15 +1160,19 @@ window.__ZUSTAND__ = useChatStore.getState()
 - 文件命名：Component PascalCase / module camelCase
 - 类型优先从 `mimoTypes.ts` 导入，`types.ts` 仅重导出 + 本地类型
 
-### 11.5 技术债务（截至 2026-12-04）
+### 11.5 技术债务（截至 2026-12-05）
 
-- **遗留依赖**：`react-virtuoso`（V7 移除虚拟滚动后 src 零引用）、`react-router-dom`（从未使用）仍在 package.json 依赖里，待清理
+- **安装包仍超码云单文件上限 3.9MB**：v1.7.2 瘦身后 Windows 包 108.7MB（上限 104.9MB）。余下几乎全是 Electron 自身载荷 —— NSIS 压缩级别调到 maximum 体积不变；内核 bundle 压缩后只占约 3MB（minify 也只再省 0.75MB，不值得冒反射 / 可读性的风险）。还能动的只有裁剪 Electron 可选 DLL（`dxcompiler.dll` / `vk_swiftshader.dll` / `d3dcompiler_47.dll` / `ffmpeg.dll`，压缩后合计约 10MB，需 `afterPack` 钩子，有渲染降级风险）或分卷 / 直链分发，待定
 - **lint warning 95 条**（多为 `any` + react-hooks 规则）：按「宽松模式、逐步收紧」策略处理（eslint.config.js 注释），warning 清零另开议题
-- **无 e2e/集成测试**：打包后行为（协议加载、事件流、更新器）依赖手动验证；`chatStore.test.ts` 未 mock `@/lib/engine`，agent 路径零覆盖
+- **无入库的 e2e/集成测试**：打包后行为（协议加载、事件流、更新器）依赖手动验证。v1.7.2 的单测（`opencodev2.test.ts` / `opencodeConfig.test.cjs` / `opencodeEvents.test.cjs`）都 mock 了内核；真机回归靠一次性 CDP 脚本驱动打包版（多轮对话 / 工具 / 权限 / 停止），脚本未入库
+- **会话不跨重启保留**：内嵌宿主不带参数调用 `OpenCode.create()`，内核库是内存库（实测换进程后 `session.list` 为空），`mySessionIds` 追踪名单因此全是悬空 id。修法是给 `create()` 传 `database: { path }`（落 `~/.mimocode/`），要带上「打开失败回退内存库」的兜底与重启回归，属于产品决策，未在 v1.7.2 处理
+- **权限弹窗遮挡输入区**：`PermissionDialog` 固定在右下角，会盖住模型选择与停止按钮（v1.7.2 之前弹窗从未出现过，布局没被看到过）
+- **文本非逐字流式**：回复由 `message.list` 轮询回放（1.5s 一拍整段刷新）。接上流式需要让轮询跳过已有流式 part 的消息，见 v1.7.2 小节
 - **正文同步滞后**：第 1–9 章仍是 mimocode 时代架构存档（文首已标注），改动信息以 changelog 为准
-- **孤儿数据（已收口）**：本地 DB 的 `settings.mcpServers` 键是 MCP 视图改读 `opencode.jsonc` 后的残留；已加 migration 3 → 4 在启动时删除该键（本机实测该键不存在，删 0 行）
-- **脚本残留**：`scripts/release.cjs` 的 MiMo CLI 下载步骤已删除，第 0 步改为 `build-sdk-bundle.cjs`；源码里的 mimo serve 注释已按单内核现状改写。仍留 `scripts/build-opencode.cjs`（v1.7 前的旧链路，`npm run opencode:build` 会清空 `opencode-dist/` 并删掉宿主需要的 `sdk.mjs`，慎用）；`build-sdk-bundle.cjs` 里关于 Electron 版本号的注释未复核
-- **安全取舍**：`webSecurity:false`（自定义协议所需）为已知低风险取舍，评估见 v1.3.1 记录
+- **安全取舍**：`webSecurity:false` 为已知取舍。当前真正依赖它的是渲染层 directChat（fallback 直连各 Provider API）的跨域请求，SSE 时代的理由已失效；把 directChat 迁到主进程（`net.fetch`）后即可恢复并收紧 `connect-src`，待做
+- **宿主未就绪时的发送**：`sendMessageFlow` 会落到不入库的 `ephemeral-` 直连会话（刷新即丢），输入框未按就绪状态拦截
+- **零散残留**：输入框 `@` 按钮无 onClick；`files.cjs` 预置技能仍叫「MiMo Workflow」；开发态下宿主日志写在 `node_modules/electron/dist/mimo-debug.log`（与主日志不在一处）
+- **已收口（v1.7.2）**：无用依赖（`react-virtuoso` / `react-router-dom` / `@types/better-sqlite3` / `@types/dompurify`）已删；旧链路脚本 `build-opencode.cjs` 与一次性补丁脚本 `patch-builtin-shim.cjs` 已删；`build-sdk-bundle.cjs` 的死垫片插件与过时注释已清；孤儿设置键 `mcpServers` 已由 migration 3 → 4 清理
 
 ### 11.6 发布与退出行为约定（2026-11-26 定稿）
 
@@ -1176,6 +1180,7 @@ window.__ZUSTAND__ = useChatStore.getState()
 
 - `.gitee-ci.yml`（GiteeGo）已停用：只产 Linux 制品、缺 CLI 转存、缺 Windows 更新清单，且与 GitHub Actions 并行会在同一码云 release 上重复上传制品。
 - 发版：`git tag -a vX.X.X && git push github vX.X.X`（`github` remote = github.com/shdowzh888/mimo-studio 发布仓；`origin` = Gitee 主仓库）。
+- 质量门（v1.7.2 起）：`release.yml` 先跑 lint / typecheck / test（依赖用 `npm ci`），不过不建包、不发布；三个平台 job 都 `needs: quality`。
 - 产物分工：GitHub Release 放多平台安装包 + `latest.yml`/`blockmap`（Windows 自动更新读它）；码云 release 只做国内下载分发（>100MB 的文件跳过）。
 
 **码云 release job 的三个步骤**（`gitee-release`，顺序固定）
@@ -1344,6 +1349,8 @@ V1.3.0 OpenClaw 重设计后的一轮稳定性修复，无新功能：
 
 ## v1.7.1 — 单内核收敛后的遗留清理（bugfix）
 
+> 归档更正（2026-12-05）：这一节对应的提交 `4c1477f` 在 `v1.7.1` tag（`76f2004`）之后，实际随 **v1.7.2** 发布。`v1.7.1` 线上包只有 `76f2004` 一笔：事件泵自愈、switchModel 形状、setAuth 竞态、发送后轮询补发渲染事件、默认模型选择、quota-exhausted 错误类。
+
 **背景：** v1.7 把内核收敛为 opencode-v2（`@opencode/sdk` 进程内宿主），但启动链路、附件链路与文案仍停留在 mimocode 时代，实际行为与界面/文档描述不一致。
 
 | 问题 | 根因 | 修复 |
@@ -1362,7 +1369,7 @@ V1.3.0 OpenClaw 重设计后的一轮稳定性修复，无新功能：
 
 ---
 
-## 未发版（main）— MCP 视图接入内核配置 + 保存后刷新加固
+## v1.7.2（12-03 / 12-04）— MCP 视图接入内核配置 + 保存后刷新加固
 
 **背景：** MCP 视图此前读本地 DB 的 `settings.mcpServers`，与内核实际加载的配置无关，界面上的增删改对 Agent 不生效；同时保存后列表偶发不刷新。
 
@@ -1385,4 +1392,46 @@ V1.3.0 OpenClaw 重设计后的一轮稳定性修复，无新功能：
 - `electron/services/database.cjs` 追加 migration 3 → 4：启动时删除孤儿设置键 `mcpServers`（本机实测该键不存在，删 0 行）
 - 验证：`node --check` 7 个改动文件全过；`typecheck` 0 错；`lint` 0 error / 95 warnings；`test` 8 文件 99 passed / 2 skipped；`build` exit 0
 
-**仍待处理：** 刷新加固后的 UI 行为未做真机复测；`scripts/build-opencode.cjs` 旧链路未删除（保留 `npm run opencode:build`，但会破坏 `opencode-dist/`）；`build-sdk-bundle.cjs` 里 Electron 版本号注释未复核。
+**仍待处理：** 刷新加固后的 UI 行为未做真机复测。`scripts/build-opencode.cjs` 与 `build-sdk-bundle.cjs` 的过时注释已于 12-05 处理（见下节）。
+
+---
+
+## v1.7.2 — 内核事件链路修复、多轮对话收尾、内核配置保留注释与安装包瘦身（2026-12-05）
+
+**背景：** 项目审视发现三类问题：`v1.7.1` tag 指向 `76f2004`，其后 main 上的 5 个修复提交未发版；内嵌宿主靠轮询补发渲染事件，但收尾判定与时长上限有缺陷；安装包里九成是用不到的依赖。发版前的真机回归又暴露出一批存量缺陷，根因是同一个：内核事件在主进程就被丢掉了。
+
+**内核行为核实（bundle 源码 + 真机抓包，2026-12-05）：**
+
+- 内核是事件溯源的：投影器在 `session.execution.succeeded / failed` 时各追加一条 `idle` 行（`outcome` 分别为 `succeeded` / `failed`），`interrupted` 仅在 `reason ≠ shutdown` 时追加 `idle("interrupted")`；没有任何代码路径删除旧行 —— 多轮会话里 idle 行逐轮累积
+- 权限被拒后内核发的是 `session.execution.interrupted(reason=shutdown)`，**不落 idle 行** —— 这类收尾只能靠事件
+- v2 事件信封是 `{ id, created, type, location?, data, durable? }`，载荷在 `data`；权限请求是 `{ id, sessionID, action, resources, save?, metadata?, source? }`
+- `session.update` / `permission.reply` / `session.remove` 在 SDK 里没有返回值；`permission.reply` 的答复字段叫 `decision`
+- 工具条目在 `message.list` 里的 `id`（`call_xxx`）从 running 到 completed 不变
+- 内嵌宿主不带参数调用 `OpenCode.create()`，内核库是**内存库**（`:memory:`）：实测换一个进程后 `session.list` 为空。会话不跨重启保留，见 11.5
+
+**核心变更：**
+
+| 问题 | 根因 | 修复 |
+|------|------|------|
+| 权限弹窗 / 忙态 / 错误提示 / 收尾信号全部到不了界面（v1.7.0 起） | `translateEvent` 按 v1 的 `ev.properties` 取载荷，v2 在 `ev.data`，取不到就静默丢弃 —— 除 `server.connected` 外全丢 | 翻译逻辑抽成 `electron/services/opencodeEvents.cjs`（纯逻辑、带单测），按真实形状只转发信号：忙态、收尾（`session.turn.done`）、失败（`session.error`）、权限问答、重命名、删除 |
+| 生成期间没有停止按钮，能重复发送 | Agent 模式下没有任何地方置忙态（忙态事件被丢） | `sendViaAgent` 发出即置忙；内核 `execution.started` 事件兜底；发送失败恢复空闲 |
+| 「停止」只改界面，内核继续跑 | `abortSession` 在 Agent 模式下只中止本地 AbortController，不通知内核 | Agent 模式下同时调 `session.interrupt`；实测点停止后内核追加 `interrupted` 的 idle 行 |
+| 权限弹窗出现后答复必失败 | `permission.reply` 传的是 `reply`，SDK 要的是 `decision` | 字段名改正 |
+| 权限被拒后界面卡在生成中 | 内核不落 idle 行，轮询永远等不到 | 轮询同时认收尾信号，补拍 3 次后收尾 |
+| 会话重命名必报错 | `session.update` 返回 `undefined`，宿主对它取 `.data` | 写完回读 `session.get` |
+| 工具调用在界面上完全不显示 | `mapV2Message` 只映射 text / reasoning；流式工具事件又被丢弃 | 轮询回放与历史回填都带工具条目（`mapV2Tool`，id 稳定） |
+| 第二轮起回复不再刷新 | `pollMessages` 用 `list.find(type === 'idle')` 收尾，命中上一轮遗留的 idle 行 | `findTurnIdle(list, sentAt)`：只认创建时间 ≥ 本次发送时刻的 idle 行 |
+| 超过 5 分钟的任务断流 | 轮询上限 200 拍（× 1.5s） | 上限提到 2 小时；收到收尾信号后补拍 3 次即停 |
+| 写 `opencode.jsonc` 抹掉注释 | 凭据同步 `JSON.parse` + 整文件 `JSON.stringify` 写回，解析失败还静默返回 | 新增 `electron/services/opencodeConfig.cjs`：jsonc-parser 只改变化节点、无变化不落盘、非法 JSONC 拒绝写入并回传错误；设置页同步失败弹 toast |
+| 安装包九成是依赖 | `@opencode/sdk` 与渲染层库放在 `dependencies`，electron-builder 把整棵树打进包 | 运行时依赖只留 `electron-updater` / `jsonc-parser`；删无用依赖；`electronLanguages` 只留中英文；测试文件不进包 |
+| 发版无质量门 | `release.yml` 推 tag 即建包，用 `npm install` | 新增 `quality` job（lint / typecheck / test），平台 job `needs: quality`；改 `npm ci` |
+
+**为什么内容不走事件流：** 内核的文本 / 推理 / 工具事件是流式增量，part id 与 `message.list` 回放的整条快照不是一套；两条路同时走会重复出文、重复出卡。v1.7.2 让 `message.list` 轮询独占消息内容（1.5s 一拍），事件只当信号。真正的逐字流式留作后续：需要让轮询跳过已有流式 part 的消息。
+
+**验证：** typecheck 0 错；lint 0 error / 95 warning（与改动前持平）；test 11 文件 150 passed / 2 skipped（新增 `opencodeConfig.test.cjs` 17 例、`opencodeEvents.test.cjs` 15 例、`opencodev2.test.ts` 14 例，chatStore 增 5 例）。凭据同步在真实 `opencode.jsonc` 的临时副本上与旧实现做了 8 步差分，语义结果逐步一致，注入的注释全部保留。Windows 安装包 108.7MB：`app.asar` 241MB → 2.8MB、`resources` 目录 322MB → 35MB，只保留中英文语言包再省 8.5MB。**真机回归（CDP 驱动打包版，28/28 通过）：** 同一会话连发两轮各收到正确回复且顺序正确；生成期间出停止按钮、输入框禁用、结束后恢复；两轮各落一条 idle 行且晚于各自发送时刻；工具任务进行中出现工具卡片、回复正确、切走再切回恰好一张卡片；命中 ask 规则的命令弹出权限确认：点「仅本次」后工具执行、本轮正常收尾；点「拒绝」后弹窗消失、本轮靠事件收尾（不落 idle 行）；长任务进行中点「停止生成」后界面恢复空闲、内核追加 `interrupted` 的 idle 行、不再冒出新内容。
+
+**未验证：** 真实内核下的超长任务（仅单测覆盖上限）；「始终」放行后的执行与规则落盘（只测了拒绝与仅本次）；mac / Linux 包只有 CI 构建结果。仍高于码云单文件上限 3.9MB，见 11.5。
+
+**已知问题（未在本次处理）：** 会话不跨重启保留（内存库，见 11.5）；权限弹窗固定在右下角，会盖住输入框右侧的模型选择与停止按钮（弹窗此前从未出现过，布局没被看到过）；文本是 1.5s 一拍的整段刷新而非逐字流式。
+
+**同批清理：** 删除 `scripts/build-opencode.cjs` 与 `npm run opencode:build`（会清空 `opencode-dist/`）、一次性补丁脚本 `patch-builtin-shim.cjs`、`build-sdk-bundle.cjs` 里从未注册的 `builtinShimPlugin` 与 `globalThis.__mimoRealRequire`（bundle 内零引用）；过时文案（「MiMo 服务」「终端会话」）；`release.cjs` 补 `--publish never`；文档更正（改名自 v1.7.0 起、README 技术栈与功能描述、v1.7.1 归档范围）。

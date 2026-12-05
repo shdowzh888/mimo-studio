@@ -1,0 +1,249 @@
+// opencode.jsonc 的 provider 凭据 / 模型参数同步（纯逻辑，不依赖 electron，可单测）
+//
+// 落点：provider.{id} = { npm, name, options: { apiKey, baseURL }, models }
+// - baseURL 按内置表兜底缺失值；目录内已有定义则只合并 apiKey，不覆盖用户内容
+// - 只清理本应用写入过的 provider（记账名单 appManagedProviders）：opencode.jsonc 用户可能同时拿
+//   opencode CLI 手工维护，一刀切删未知 provider 的 apiKey 会毁掉用户手写凭据（历史踩过的坑）
+// - 写入走 jsonc-parser（modify / applyEdits），只改发生变化的节点，用户手写注释与其余键原样保留。
+//   此前是整文件 JSON.stringify 写回，一有变化就抹掉全文注释
+// - 语义无变化不落盘；文件不是合法 JSONC 时放弃写入并返回错误，不猜也不覆盖
+
+const { parse, modify, applyEdits } = require('jsonc-parser')
+const mcpConfig = require('./mcpConfig.cjs')
+
+const OPENCODE_BASE_URLS = {
+  deepseek: 'https://api.deepseek.com/v1',
+  openai: 'https://api.openai.com/v1',
+  anthropic: 'https://api.anthropic.com/v1',
+}
+
+function isRecord(v) {
+  return !!v && typeof v === 'object' && !Array.isArray(v)
+}
+
+// 解析出真实的根节点：mcpConfig.parseJsonc 会把非对象根节点收敛成 {}，这里要把那种情况认出来
+function parseRoot(text) {
+  const errors = []
+  const data = parse(text, errors, { allowTrailingComma: true })
+  return { data, errors }
+}
+
+// === 记账（settings 表）===
+// 以注入形式提供，本模块不直接依赖 database.cjs；测试传内存实现
+
+function readSetting(key, fallback, normalize) {
+  try {
+    const { getDb } = require('./database.cjs')
+    const row = getDb().prepare('SELECT value FROM settings WHERE key = ?').get(key)
+    return row ? normalize(JSON.parse(row.value)) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function writeSetting(key, value) {
+  try {
+    const { getDb } = require('./database.cjs')
+    getDb().prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, JSON.stringify(value))
+  } catch {}
+}
+
+const dbStore = {
+  getManagedProviders() {
+    return readSetting('appManagedProviders', [], (list) => (Array.isArray(list) ? list : []))
+  },
+  setManagedProviders(list) {
+    writeSetting('appManagedProviders', list)
+  },
+  getCustomModels() {
+    return readSetting('appCustomModels', {}, (map) => (isRecord(map) ? map : {}))
+  },
+  markCustomModels(pid, ids) {
+    const map = dbStore.getCustomModels()
+    map[pid] = ids
+    writeSetting('appCustomModels', map)
+  },
+}
+
+function memoryStore() {
+  const state = { managed: [], custom: {} }
+  return {
+    state,
+    getManagedProviders: () => state.managed,
+    setManagedProviders: (list) => {
+      state.managed = list
+    },
+    getCustomModels: () => state.custom,
+    markCustomModels: (pid, ids) => {
+      state.custom[pid] = ids
+    },
+  }
+}
+
+// === 合并计算 ===
+
+// 在解析结果上套用本次同步，返回「期望的新配置」；入参 data 不被修改
+function planConfig(data, keys, params, modelsByProvider, store) {
+  const cfg = structuredClone(isRecord(data) ? data : {})
+  if (!isRecord(cfg.provider)) cfg.provider = {}
+
+  const known = new Set(Object.keys(keys || {}))
+  const managed = new Set(store.getManagedProviders())
+  for (const id of managed) {
+    if (known.has(id)) continue
+    const def = cfg.provider[id]
+    if (!isRecord(def)) continue
+    delete def.apiKey
+    if (isRecord(def.options)) delete def.options.apiKey
+  }
+  store.setManagedProviders([...new Set([...managed, ...known])])
+  for (const [id, key] of Object.entries(keys || {})) {
+    if (!key || !key.trim()) continue
+    if (!isRecord(cfg.provider[id])) {
+      cfg.provider[id] = { npm: '@ai-sdk/openai-compatible', name: id, options: {}, models: {} }
+      if (OPENCODE_BASE_URLS[id]) cfg.provider[id].options.baseURL = OPENCODE_BASE_URLS[id]
+    }
+    if (!isRecord(cfg.provider[id].options)) cfg.provider[id].options = {}
+    cfg.provider[id].options.apiKey = key
+  }
+
+  // 参数面板：per-provider baseURL 覆盖 + 全部已知模型的 options/limit 默认值 + 自定义模型条目
+  // （温度/最大输出/topP 为空时从配置摘除，面板是该字段的唯一写入方）
+  if (params && typeof params === 'object') {
+    for (const [pid, p] of Object.entries(params)) {
+      if (!p || typeof p !== 'object') continue
+      if (!isRecord(cfg.provider[pid])) {
+        cfg.provider[pid] = { npm: '@ai-sdk/openai-compatible', name: pid, options: {}, models: {} }
+      }
+      const def = cfg.provider[pid]
+      if (!isRecord(def.options)) def.options = {}
+      if (typeof p.baseURL === 'string' && p.baseURL.trim()) def.options.baseURL = p.baseURL.trim()
+      else if (p.baseURL !== undefined) delete def.options.baseURL
+      if (!isRecord(def.models)) def.models = {}
+
+      // 自定义模型条目（内核目录里没有的新模型）：写入 { name }，并摘除已删除的旧条目
+      const customList = Array.isArray(p.customModels)
+        ? p.customModels.filter((c) => c && typeof c.id === 'string' && c.id.trim())
+        : []
+      const prevCustom = store.getCustomModels()[pid] ?? []
+      for (const mid of prevCustom) {
+        if (customList.some((c) => c.id === mid)) continue
+        if (isRecord(def.models[mid])) delete def.models[mid]
+      }
+      for (const cm of customList) {
+        const mid = cm.id.trim()
+        const entry = isRecord(def.models[mid]) ? def.models[mid] : {}
+        if (cm.name && cm.name.trim() && cm.name.trim() !== mid) entry.name = cm.name.trim()
+        else delete entry.name
+        def.models[mid] = entry
+      }
+      store.markCustomModels(
+        pid,
+        customList.map((c) => c.id.trim()),
+      )
+
+      const ids = Array.isArray(modelsByProvider && modelsByProvider[pid]) ? modelsByProvider[pid] : []
+      for (const mid of ids) {
+        if (typeof mid !== 'string' || !mid) continue
+        const entry = isRecord(def.models[mid]) ? def.models[mid] : {}
+        const opts = isRecord(entry.options) ? entry.options : {}
+        if (typeof p.temperature === 'number') opts.temperature = p.temperature
+        else delete opts.temperature
+        if (typeof p.maxTokens === 'number') opts.maxTokens = p.maxTokens
+        else delete opts.maxTokens
+        if (typeof p.topP === 'number') opts.topP = p.topP
+        else delete opts.topP
+        entry.options = opts
+        // limit 模型元数据：context/output 必须成对（schema 要求），缺一不写
+        const lc = Number(p.limit?.context)
+        const lo = Number(p.limit?.output)
+        if (Number.isFinite(lc) && Number.isFinite(lo) && lc > 0 && lo > 0) {
+          entry.limit = { context: lc, output: lo }
+        } else if (p.limit !== undefined) {
+          delete entry.limit
+        }
+        def.models[mid] = entry
+      }
+    }
+  }
+
+  return cfg
+}
+
+// === 最小改动写入 ===
+
+// 找出从 before 到 after 的最小改动集：[jsonPath, 新值 | undefined（表示删除）]
+// 对象逐键递归，未变的叶子不产出改动 —— 它们的注释与排版得以原样保留
+function collectChanges(jsonPath, before, after, out) {
+  if (JSON.stringify(before) === JSON.stringify(after)) return
+  if (isRecord(before) && isRecord(after)) {
+    const has = (key) => Object.prototype.hasOwnProperty.call(before, key)
+    for (const key of Object.keys(after)) {
+      if (!has(key)) out.push([jsonPath.concat(key), after[key]])
+      else collectChanges(jsonPath.concat(key), before[key], after[key], out)
+    }
+    for (const key of Object.keys(before)) {
+      if (!Object.prototype.hasOwnProperty.call(after, key)) out.push([jsonPath.concat(key), undefined])
+    }
+    return
+  }
+  out.push([jsonPath, after])
+}
+
+function applyChanges(text, changes) {
+  const formattingOptions = mcpConfig.detectFormatting(text)
+  let next = text
+  for (const [jsonPath, value] of changes) {
+    const edits = modify(next, jsonPath, value, { formattingOptions })
+    if (edits.length) next = applyEdits(next, edits)
+  }
+  if (!next.endsWith('\n')) next += formattingOptions.eol
+  return next
+}
+
+// 同步入口：返回 { ok, changed, error? }
+// - changed=false 且 ok=true：无需写盘（调用方据此跳过宿主重启）
+// - ok=false：配置文件读不出来 / 不是合法 JSONC / 合并结果与预期不一致 —— 一律不落盘
+function syncProviderConfig(keys, params, modelsByProvider, configPath, store = dbStore) {
+  const target = configPath || mcpConfig.opencodeConfigPath()
+  // 空文件按 {} 起步（jsonc-parser 的 modify 对无根节点的文本不产出编辑）
+  const raw = mcpConfig.readText(target)
+  const text = raw.trim() === '' ? '{}' : raw
+  const parsed = parseRoot(text)
+  if (parsed.errors.length) {
+    return { ok: false, changed: false, error: '配置文件不是合法 JSONC，已放弃写入以免损坏：' + target }
+  }
+  if (parsed.data !== undefined && !isRecord(parsed.data)) {
+    return { ok: false, changed: false, error: '配置文件根节点不是 JSON 对象，已放弃写入以免损坏：' + target }
+  }
+
+  const after = planConfig(parsed.data, keys, params, modelsByProvider, store)
+  const changes = []
+  if (isRecord(parsed.data.provider)) {
+    collectChanges([], parsed.data, after, changes)
+  } else if (Object.keys(after.provider).length > 0) {
+    // 文件里的 provider 不是对象（null / 数组 / 标量）：没法逐键合并，只能整体替换；
+    // 为空则说明本次没有要写的东西，planConfig 建出的空壳不算变化
+    changes.push([['provider'], after.provider])
+  }
+  if (changes.length === 0) return { ok: true, changed: false }
+
+  const next = applyChanges(text, changes)
+  // 落盘前复核：写出去的文本必须与预期配置语义一致，否则宁可不写
+  const verify = parseRoot(next)
+  if (verify.errors.length || JSON.stringify(verify.data) !== JSON.stringify(after)) {
+    return { ok: false, changed: false, error: '配置合并结果与预期不一致，已放弃写入：' + target }
+  }
+  const written = mcpConfig.atomicWrite(target, next)
+  if (!written.ok) return { ok: false, changed: false, error: written.error }
+  return { ok: true, changed: true }
+}
+
+module.exports = {
+  OPENCODE_BASE_URLS,
+  memoryStore,
+  planConfig,
+  collectChanges,
+  applyChanges,
+  syncProviderConfig,
+}

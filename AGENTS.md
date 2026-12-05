@@ -7,10 +7,10 @@
 **暇客（Xiake）** —— AI 编码 Agent 的跨平台 Electron 桌面工作站，**单内核 opencode-v2**：上游 [OpenCode](https://github.com/anomalyco/opencode) v2，`@opencode/sdk` 进程内宿主（主进程持 SDK，IPC 桥接渲染层），免 CLI 免下载开箱即用。
 
 - 2026-11-29 起产品只走 opencode 内核（用户决策：mimocode fork 已过时）。mimocode 引擎已从产品面移除（PTY 终端随之下线），凭据与模型参数统一写 `~/.config/opencode/opencode.jsonc`
-- 产品名自 v1.6.0 起由 MiMo Studio 改为暇客；`mimo-app://` 协议与 `~/.mimocode` 数据目录（DB/加密 Key）保持不变
+- 产品名自 v1.7.0 起由 MiMo Studio 改为暇客（2026-11-29，提交 `09e0b1c`；v1.6.0 发布时仍叫 MiMo Studio）；`mimo-app://` 协议与 `~/.mimocode` 数据目录（DB/加密 Key）保持不变
 
 - 代码主仓库在 **Gitee**（`https://gitee.com/shdowzh/mimo-studio`，代码 + 国内下载源）；**发布仓在 GitHub `shdowzh888/mimo-studio`**（CI 构建 + Release + 自动更新 feed），旧镜像 `shdowzh/mimo-studio` 冻结在 v1.5.0。
-- 当前版本见 `package.json`；详细历史与架构决策见 `PROJECT.md`（63KB，很全）和 `UI-REDESIGN-PLAN.md`。
+- 当前版本见 `package.json`；详细历史与架构决策见 `PROJECT.md`（92KB，很全）和 `UI-REDESIGN-PLAN.md`。
 
 ## 常用命令
 
@@ -52,8 +52,8 @@ npm run electron:build:win
         │  IPC
 主进程 (electron/, CommonJS .cjs)
   ├─ main.cjs                 窗口 / 自定义协议 / IPC / 自动更新
-  ├─ services/opencodeHost.cjs  SDK 宿主生命周期 + 事件翻译 + 内核配置写盘
-  └─ services/                database / files / secret / opencodeHost / mcpConfig
+  ├─ services/opencodeHost.cjs  SDK 宿主生命周期 + IPC
+  └─ services/                database / files / secret / mcpConfig / opencodeConfig / opencodeEvents
 ```
 
 ### 两条发送路径（`src/stores/chatFlow.ts`）
@@ -97,7 +97,7 @@ npm run electron:build:win
 
 4. **退出确认框**是产品决策，别改成静默退出。
 
-5. **MiMo CLI 已彻底退出** — v1.7 起单内核 opencode-v2。`mimoInstaller.cjs` / `streaming.cjs` / `mimoClient.ts` / `TerminalView` 以及 `mimo:*`、`terminal:*` IPC 已全部删除，启动不再检测/下载 MiMo CLI。别恢复自动安装，也别把 CLI 二进制 commit 进仓库；也别再跑 `npm run opencode:build`（`scripts/build-opencode.cjs` 会清空 `opencode-dist/`，连带删掉宿主需要的 `sdk.mjs`）。
+5. **MiMo CLI 已彻底退出** — v1.7 起单内核 opencode-v2。`mimoInstaller.cjs` / `streaming.cjs` / `mimoClient.ts` / `TerminalView` 以及 `mimo:*`、`terminal:*` IPC 已全部删除，启动不再检测/下载 MiMo CLI。别恢复自动安装，也别把 CLI 二进制 commit 进仓库。旧链路脚本 `scripts/build-opencode.cjs` 与 `npm run opencode:build` 已删除（它会清空 `opencode-dist/`、连带删掉宿主需要的 `sdk.mjs`）；内核 bundle 只由 `scripts/build-sdk-bundle.cjs` 生成。
 
 6. **文件日志 `mimo-debug.log`** 写在 exe 同目录，打包后用户看不到控制台，靠它排查。主进程关键路径用 `debugLog`/`debugError`，别用裸 `console.log`。
 
@@ -105,11 +105,20 @@ npm run electron:build:win
 
 8. **MCP 配置读写** — MCP 视图走 `engine:mcp:list/save/remove` → `electron/services/mcpConfig.cjs`，读写 `~/.config/opencode/opencode.jsonc` 的 `mcp` 字段（jsonc-parser 保留注释、原子写、语义无变化不落盘）。`headers` / `environment` 的值只在主进程，渲染层只拿 `hasHeaders` / `hasEnvironment` 布尔位。保存 / 删除会重启内核宿主、IPC 可能 reject —— handler 必须 `catch` 出提示并在 `finally` 里无条件回读配置，否则列表停在旧状态。
 
+9. **`opencode.jsonc` 只能增量改** — 凭据 / 模型参数走 `electron/services/opencodeConfig.cjs`，MCP 走 `mcpConfig.cjs`，都基于 jsonc-parser 只改发生变化的节点（保留用户手写注释）、无变化不落盘、不是合法 JSONC 时拒绝写入并把错误回传渲染层。别再用 `JSON.parse` + `JSON.stringify` 整文件写回（会抹掉注释，历史踩过）。两个模块都是纯逻辑，改动必须带单测。
+
+10. **依赖分区决定安装包体积** — `dependencies` 只放主进程运行时 `require` 的包（目前只有 `electron-updater`、`jsonc-parser`）。`@opencode/sdk` 只在构建期被打成 `opencode-dist/sdk.mjs`，渲染层库由 Vite 打进 `dist/`，所以都放 `devDependencies`；放进 `dependencies` 会让 electron-builder 把整棵依赖树（约 280MB）打进安装包。`electronLanguages` 只保留中英文语言包（全量 55 个语言包约 49MB），新增语言需求时在这里加。
+
+11. **内容走轮询，事件只当信号** — v2 事件信封的载荷在 `ev.data`（不是 v1 的 `properties`）。旧版 `translateEvent` 按 `properties` 取，取不到就静默丢弃，除 `server.connected` 外全部丢失 —— 权限弹窗、错误提示、收尾信号都到不了渲染层（v1.7.0–v1.7.1 的存量缺陷，真机回归才暴露）。现在 `electron/services/opencodeEvents.cjs` 只转发信号：收尾（`session.turn.done`）、失败（`session.error`）、权限问答、重命名、删除；文本 / 推理 / 工具条目一律由 `src/lib/engine/opencodev2.ts` 轮询 `message.list` 回放（映射在 `v2message.ts`，工具条目的 id 从 running 到 completed 不变）。两条路别走同一种内容，否则重复出文出卡。轮询要点：内核每轮结束追加一条 `idle` 行且不清理旧行，判定必须带「创建时间 ≥ 本次发送时刻」（`findTurnIdle`）；权限被拒后内核只发 `session.execution.interrupted`、不落 idle 行，只能靠收尾信号结束。改事件翻译必须带单测（`opencodeEvents.test.cjs` 的样本取自真机抓包）。
+
+12. **接入 v2 SDK 方法先看它的 Input / Output 类型** — 部分方法没有返回值（`session.update`、`permission.reply`、`session.remove` 等），对 `undefined` 取 `.data` 会直接抛错（重命名曾因此必败，现在是写完回读）；`permission.reply` 的答复字段叫 `decision` 而不是 `reply`。类型在 `@opencode/client/dist/promise/generated/types.d.ts`，内核事件与权限请求的字段定义在 `@opencode/schema/dist/*.d.ts`。
+
 ## 发布（详见记忆 `release-workflow`）
 
 - 推 `v*` tag 触发 CI：`git tag -a vX.X.X -m "..." && git push github vX.X.X`
+- 发版 CI（`release.yml`）先过质量门（lint / typecheck / test），不过不建包、不发布。
 - **码云附件总配额 1GB**，每次完整 release ~500MB → **发新版前先删旧 release 腾空间**。
-- 码云单文件限 100MB：AppImage / DMG 只传 GitHub，tar.xz 才传码云。
+- 码云单文件限 100MB：超限的制品（AppImage / DMG，以及 v1.7 起的 Windows 包）只传 GitHub，≤100MB 的 tar.xz 才传码云。v1.7.2 瘦身后 Windows 包约 104MB，仍略超限，余量分析见 PROJECT.md 11.5。
 - 所有 electron-builder 命令加 `--publish never`，发布走 CI 脚本而非自动 publish。
 - 发版后更新 `README.md` 的下载链接和 badge 版本号。
 

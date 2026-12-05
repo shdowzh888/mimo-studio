@@ -31,13 +31,13 @@ if (fs.existsSync(releaseDir)) {
   fs.rmSync(releaseDir, { recursive: true, force: true })
 }
 
-// 3. 构建平台安装包
+// 3. 构建平台安装包（发布走 CI，本地构建一律 --publish never）
 const platform = process.argv[3] || process.platform
 console.log(`[3/5] Building for ${platform}...`)
 
-const buildCmd = platform === 'win32' ? 'electron-builder --win'
-  : platform === 'darwin' ? 'electron-builder --mac'
-  : 'electron-builder --linux'
+const buildCmd = platform === 'win32' ? 'electron-builder --win --publish never'
+  : platform === 'darwin' ? 'electron-builder --mac --publish never'
+  : 'electron-builder --linux --publish never'
 
 execSync(`npx ${buildCmd}`, { stdio: 'inherit', cwd: path.join(__dirname, '..') })
 

@@ -188,6 +188,19 @@ function buildEntry(existing, input, shape) {
 }
 
 // 原子写：先写临时文件再改名，中途失败不会留下半截配置
+function atomicWrite(target, text) {
+  const tmp = target + '.tmp'
+  try {
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(tmp, text, 'utf-8')
+    fs.renameSync(tmp, target)
+    return { ok: true }
+  } catch (e) {
+    try { fs.unlinkSync(tmp) } catch {}
+    return { ok: false, error: '写入配置失败：' + e.message }
+  }
+}
+
 function writeNode(text, jsonPath, value, configPath) {
   const formattingOptions = detectFormatting(text)
   const edits = modify(text, jsonPath, value, { formattingOptions })
@@ -200,16 +213,8 @@ function writeNode(text, jsonPath, value, configPath) {
   }
   if (!next.endsWith('\n')) next += formattingOptions.eol
 
-  const target = configPath || opencodeConfigPath()
-  const tmp = target + '.tmp'
-  try {
-    fs.mkdirSync(path.dirname(target), { recursive: true })
-    fs.writeFileSync(tmp, next, 'utf-8')
-    fs.renameSync(tmp, target)
-  } catch (e) {
-    try { fs.unlinkSync(tmp) } catch {}
-    return { ok: false, error: '写入配置失败：' + e.message }
-  }
+  const written = atomicWrite(configPath || opencodeConfigPath(), next)
+  if (!written.ok) return written
   return { ok: true, changed: true }
 }
 
@@ -271,6 +276,7 @@ module.exports = {
   readText,
   parseJsonc,
   detectFormatting,
+  atomicWrite,
   isNativeShape,
   listServers,
   tokenizeCommand,

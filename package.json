@@ -1,6 +1,6 @@
 {
   "name": "mimo-studio",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "type": "module",
   "description": "暇客 Xiake — AI 编码 Agent 桌面工作站（OpenCode v2 单内核，进程内 SDK 宿主），支持工具调用、文件操作、多模型切换",
   "main": "electron/main.cjs",
@@ -28,7 +28,6 @@
     "electron:build:mac": "vite build && node scripts/build-sdk-bundle.cjs && electron-builder --mac --publish never",
     "electron:build:linux": "vite build && node scripts/build-sdk-bundle.cjs && electron-builder --linux --publish never",
     "electron:build:all": "vite build && node scripts/build-sdk-bundle.cjs && electron-builder --win --mac --linux --publish never",
-    "opencode:build": "node scripts/build-opencode.cjs",
     "release": "node scripts/release.cjs",
     "postinstall": "node scripts/strip-watcher-gyp.cjs"
   },
@@ -43,10 +42,15 @@
     "directories": {
       "output": "release"
     },
+    "electronLanguages": [
+      "en-US",
+      "zh-CN"
+    ],
     "files": [
       "dist/**/*",
       "electron/**/*",
-      "opencode-dist/**/*"
+      "opencode-dist/**/*",
+      "!electron/**/*.test.*"
     ],
     "asar": true,
     "asarUnpack": [
@@ -112,43 +116,37 @@
     }
   },
   "dependencies": {
-    "@opencode/sdk": "^2.4.2",
-    "dompurify": "^3.4.10",
     "electron-updater": "^6.8.9",
-    "jsonc-parser": "^3.3.1",
-    "lucide-react": "^1.18.0",
-    "marked": "^15.0.8",
-    "node-abi": "^4.43.0",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "react-router-dom": "^7.17.0",
-    "react-virtuoso": "^4.18.7",
-    "zustand": "^5.0.5"
+    "jsonc-parser": "^3.3.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/better-sqlite3": "^7.6.12",
-    "@types/dompurify": "^3.2.0",
+    "@opencode/sdk": "^2.4.2",
     "@types/react": "^19.1.4",
     "@types/react-dom": "^19.1.5",
     "@vitejs/plugin-react": "^4.4.1",
     "autoprefixer": "^10.4.21",
     "concurrently": "^10.0.3",
+    "dompurify": "^3.4.10",
     "electron": "^45.5.0",
     "electron-builder": "^26.0.12",
     "eslint": "^10.5.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.3",
-    "node-abi": "^4.43.0",
+    "lucide-react": "^1.18.0",
+    "marked": "^15.0.8",
     "postcss": "^8.5.4",
     "prettier": "^3.8.4",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.61.1",
     "vite": "^6.3.5",
     "vitest": "^4.1.9",
-    "wait-on": "^9.0.10"
+    "wait-on": "^9.0.10",
+    "zustand": "^5.0.5"
   },
   "overrides": {
     "node-abi": "^4.43.0"

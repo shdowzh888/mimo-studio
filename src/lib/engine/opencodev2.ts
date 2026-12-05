@@ -23,8 +23,15 @@ import type {
   SSEEventPayload,
 } from '../mimoTypes'
 import { getAPI, isElectron } from '../ipc'
+import { mapV2Message, sortAscending, findTurnIdle } from './v2message'
 
 type EventHandler = (payload: SSEEventPayload, event: GlobalSSEEvent) => void
+
+// 轮询参数：1.5s 一拍。上限 2 小时是兜底（内核既不落 idle 行、收尾事件也没来时，别让轮询永不停）；
+// 收到收尾事件后最多再补拍 3 次，等内核把 idle 行和最后一段内容落盘
+const POLL_INTERVAL_MS = 1500
+const POLL_MAX_TICKS = 4800
+const GRACE_TICKS = 3
 
 function mapSession(s: any): SessionInfo {
   if (!s || typeof s !== 'object') return s
@@ -60,6 +67,13 @@ export class OpencodeV2Engine implements EngineClient {
 
   private dispatch(payload: SSEEventPayload) {
     if (!payload?.type) return
+    // 收尾信号记一笔：轮询据此判断本轮是否已结束（见 pollMessages）。
+    // session.turn.done 是主进程从内核的 execution.succeeded / interrupted 翻译来的内部信号，
+    // 没有 handler 订阅它 —— 界面置空闲要等轮询把最后一段内容补齐，由 emitIdle 统一发
+    // SSEEventPayload 的字面量联合没收录 session.idle，先放宽成 string 再比较
+    const sid = (payload.properties as any)?.sessionID
+    const type = payload.type as string
+    if (sid && (type === 'session.turn.done' || type === 'session.idle' || type === 'session.error')) this.turnDone.add(sid)
     const typeHandlers = this.handlers.get(payload.type)
     if (typeHandlers) {
       for (const h of typeHandlers) {
@@ -177,103 +191,66 @@ export class OpencodeV2Engine implements EngineClient {
 
   // === Message / Prompt API ===
 
-  // v2 message 形状 = { id, type: 'user'|'assistant'|'idle'|'model-switched', time, agent,
-  //   model: {id, providerID}, content: [{type:'text'|..., text}] } —— 注意是 content 不是 v1 的 parts
-  private mapV2Message(m: any, sessionID: string): MessageWithParts | null {
-    if (!m || (m.type !== 'user' && m.type !== 'assistant')) return null
-    // v2 的 user 消息文本直接在 m.text（无 content/payload），assistant 的产出在 content[]
-    const content = (m.content ?? []).length
-      ? m.content
-      : m.type === 'user' && m.text
-        ? [{ type: 'text', text: m.text }]
-        : []
-    const parts = content
-      .map((c: any) => {
-        if (c?.type === 'text') return { type: 'text', text: c.text ?? '' }
-        if (c?.type === 'reasoning' || c?.type === 'thinking') return { type: 'reasoning', text: c.text ?? c.thinking ?? '' }
-        return null
-      })
-      .filter(Boolean)
-      .map((p: any, i: number) => ({ ...p, id: `${m.id}-${i}`, messageID: m.id })) as any[]
-
-    // 附件不在 content 里，而在消息的 files[] 上（v2 Session.Message.files）：
-    //   { data, mime, source: { type:'inline' } | { type:'uri', uri }, name?, description? }
-    //   experimental-media-uri 变体没有 data，只有 { mime, source, name }，靠 source.uri 引用
-    const fileParts = (Array.isArray(m.files) ? m.files : [])
-      .map((f: any, i: number) => {
-        const mime = typeof f?.mime === 'string' ? f.mime : 'application/octet-stream'
-        const data = typeof f?.data === 'string' ? f.data : ''
-        const srcUri = typeof f?.source?.uri === 'string' ? f.source.uri : ''
-        // data 承载 URI（data: / file: / media: ref）；裸 base64 补 data URL 前缀
-        const url = data ? (/^(data|file|media):/i.test(data) ? data : `data:${mime};base64,${data}`) : srcUri
-        if (!url) return null
-        return {
-          type: 'file',
-          mime,
-          url,
-          filename: typeof f?.name === 'string' ? f.name : undefined,
-          id: `${m.id}-file-${i}`,
-          messageID: m.id,
-        }
-      })
-      .filter(Boolean) as any[]
-    return {
-      info: {
-        id: m.id,
-        sessionID,
-        role: m.type,
-        time: {
-          created: m.time?.created ?? Date.now(),
-          ...(m.time?.completed ? { completed: m.time.completed } : {}),
-        },
-        agent: m.agent ?? 'build',
-        model: m.model ? { providerID: m.model.providerID ?? '', modelID: m.model.id ?? '' } : { providerID: '', modelID: '' },
-        tokens: m.tokens,
-        cost: m.cost,
-      },
-      parts: [...fileParts, ...parts],
-    } as unknown as MessageWithParts
-  }
-
   async getMessages(sessionID: string, _opts?: { limit?: number; before?: string }): Promise<MessageWithParts[]> {
     const msgs = await this.api().sessionMessages(sessionID)
-    // 内核列表按新→旧返回，UI 需要旧→新渲染
-    const list = (Array.isArray(msgs) ? msgs : [])
-      .slice()
-      .sort((a: any, b: any) => (a.time?.created ?? 0) - (b.time?.created ?? 0))
-    return list.map((m: any) => this.mapV2Message(m, sessionID)).filter(Boolean) as MessageWithParts[]
+    return sortAscending(msgs)
+      .map((m: any) => mapV2Message(m, sessionID))
+      .filter(Boolean) as MessageWithParts[]
   }
 
-  // 内嵌宿主的事件流不投递 message 事件（实测 2.4.2：系统事件正常、message 全缺）——
-  // 发送后主动轮询 message.list，把渲染所需事件按既有契约补发（part id 稳定 → 覆盖式幂等）
+  // 消息内容由这里的轮询独占：内核事件流里的文本 / 推理 / 工具事件不转发到渲染层
+  // （主进程 opencodeEvents.cjs 只转发信号），所以回放整条消息快照是幂等的 —— part id 稳定，按 id 覆盖。
+  // 工具条目也走这里：实测工具条目的 id（call_xxx）从 running 到 completed 不变，
+  // 与重开会话回填历史时的 id 一致，卡片不会重复
   private polling = new Set<string>()
+  // 本轮发送时刻。内核每轮执行结束都会追加一条 idle 行且不清理旧行，
+  // 所以只能认「本次发送之后创建」的那条，否则第二轮起第一拍就命中上一轮的 idle 提前收尾
+  private turnSentAt = new Map<string, number>()
+  // 已收到内核收尾信号（session.turn.done）或 session.error 的会话：
+  // 权限被拒这类中断内核不落 idle 行，只能靠信号收尾
+  private turnDone = new Set<string>()
+
+  private dispatchList(list: any[], sessionID: string) {
+    for (const m of list) {
+      const mm = mapV2Message(m, sessionID)
+      if (!mm) continue
+      // SSEEventPayload 的字面量联合没收录 session.idle，运行时 handler 已注册 —— 此处按 any 派发
+      this.dispatch({ type: 'message.updated', properties: { sessionID, info: mm.info } } as any)
+      for (const p of mm.parts) {
+        this.dispatch({ type: 'message.part.updated', properties: { sessionID, part: p } } as any)
+      }
+    }
+  }
+
+  private emitIdle(sessionID: string) {
+    // SSEEventPayload 的字面量联合没收录 session.idle，运行时 handler 已注册 —— 此处按 any 派发
+    this.dispatch({ type: 'session.idle', properties: { sessionID } } as any)
+  }
 
   private async pollMessages(sessionID: string): Promise<void> {
     console.log(`[OpencodeV2] poll start ${sessionID}`)
-    for (let i = 0; i < 200; i++) {
-      await new Promise(r => setTimeout(r, 1500))
+    // -1 = 尚未收到收尾事件；>= 0 = 收到后剩余的补拍次数
+    let grace = -1
+    for (let i = 0; i < POLL_MAX_TICKS; i++) {
+      await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS))
+      if (this.turnDone.delete(sessionID)) grace = GRACE_TICKS
       try {
-        const msgs = await this.api().sessionMessages(sessionID)
         // 内核列表按新→旧返回，必须按时间正序派发，否则 store 顺序颠倒（聊天顺序反转）
-        const list = (Array.isArray(msgs) ? msgs : [])
-          .slice()
-          .sort((a: any, b: any) => (a.time?.created ?? 0) - (b.time?.created ?? 0))
-        const mapped = list.map((m: any) => this.mapV2Message(m, sessionID)).filter(Boolean) as MessageWithParts[]
-        for (const mm of mapped) {
-          // SSEEventPayload 的字面量联合没收录 session.idle，运行时 handler 已注册 —— 此处按 any 派发
-          this.dispatch({ type: 'message.updated', properties: { sessionID, info: mm.info } } as any)
-          for (const p of mm.parts) {
-            this.dispatch({ type: 'message.part.updated', properties: { sessionID, part: p } } as any)
-          }
-        }
-        const idleRow = list.find((m: any) => m.type === 'idle')
+        const list = sortAscending(await this.api().sessionMessages(sessionID))
+        this.dispatchList(list, sessionID)
+        const idleRow = findTurnIdle(list, this.turnSentAt.get(sessionID) ?? 0)
         if (idleRow) {
           console.log(`[OpencodeV2] poll idle @${i}, outcome:`, idleRow.outcome)
-          this.dispatch({ type: 'session.idle', properties: { sessionID } } as any)
+          this.emitIdle(sessionID)
           break
         }
       } catch (e) {
         console.warn(`[OpencodeV2] poll tick ${i} error:`, (e as any)?.message)
+      }
+      // 收到收尾事件后内核仍没落 idle 行（如 shutdown 中断只清重试标记）：补拍 3 次就收尾
+      if (grace > 0 && --grace === 0) {
+        this.emitIdle(sessionID)
+        break
       }
     }
     this.polling.delete(sessionID)
@@ -290,14 +267,28 @@ export class OpencodeV2Engine implements EngineClient {
     const files = parts
       .filter((p: any) => p.type === 'file' && typeof p.url === 'string' && p.url.length > 0)
       .map((p: any) => ({ uri: p.url as string, name: typeof p.filename === 'string' ? p.filename : undefined }))
-    await this.api().sessionPrompt({
-      sessionID,
-      text,
-      files: files.length > 0 ? files : undefined,
-      model: opts?.model ? { providerID: opts.model.providerID, modelID: opts.model.modelID } : undefined,
-    })
+    // 先记下本轮时刻再发：idle 行只可能晚于这一刻创建，上一轮遗留的 idle 行因此被忽略。
+    // 发送失败则恢复原值，别让仍在运行的上一轮轮询认错轮次
+    const prevSentAt = this.turnSentAt.get(sessionID)
+    const wasDone = this.turnDone.delete(sessionID)
+    const sentAt = Date.now()
+    this.turnSentAt.set(sessionID, sentAt)
+    try {
+      await this.api().sessionPrompt({
+        sessionID,
+        text,
+        files: files.length > 0 ? files : undefined,
+        model: opts?.model ? { providerID: opts.model.providerID, modelID: opts.model.modelID } : undefined,
+      })
+    } catch (e) {
+      if (prevSentAt === undefined) this.turnSentAt.delete(sessionID)
+      else this.turnSentAt.set(sessionID, prevSentAt)
+      if (wasDone) this.turnDone.add(sessionID)
+      throw e
+    }
     console.log(`[OpencodeV2] prompt committed ${sessionID}`)
-    // prompt 返回即用户消息已提交；assistant 回复靠轮询补齐
+    // prompt 返回即用户消息已提交；assistant 回复靠轮询补齐。
+    // 同一会话已有轮询在跑时复用它（发送时刻已更新，它自然只认新一轮的 idle 行）
     if (!this.polling.has(sessionID)) {
       this.polling.add(sessionID)
       void this.pollMessages(sessionID)
@@ -362,7 +353,9 @@ export class OpencodeV2Engine implements EngineClient {
   async setAuth(providerID: string, apiKey: string): Promise<void> {
     // host 侧按配置变化决定是否重启（无变化不重启）——这里不能再 notify(false)，
     // 否则启动期 connectToServer 的 setAuth 循环会把 store 反复打回 disconnected（离线横幅误报的根源）
-    await this.api().setAuth(providerID, apiKey)
+    const r = await this.api().setAuth(providerID, apiKey)
+    // 配置文件读不出来 / 不是合法 JSONC 时主进程不会落盘：抛出去让调用方记日志，别装作同步成功
+    if (!r?.ok) throw new Error(r?.error || '内核配置同步失败')
   }
 
   async removeAuth(providerID: string): Promise<void> {
